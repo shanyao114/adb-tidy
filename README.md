@@ -16,7 +16,14 @@
 
 </div>
 
+![ADB Tidy Animated Promo](docs/promo.svg)
+
+<details>
+<summary>点击展开实机桌面端深色仪表盘截图</summary>
+
 ![Dashboard Dark](docs/screenshots/01_dashboard_dark.png)
+
+</details>
 
 ---
 

@@ -16,7 +16,14 @@
 
 </div>
 
+![ADB Tidy Animated Promo](docs/promo.svg)
+
+<details>
+<summary>Click to view desktop dashboard screenshot</summary>
+
 ![Dashboard Dark](docs/screenshots/01_dashboard_dark.png)
+
+</details>
 
 ---
 

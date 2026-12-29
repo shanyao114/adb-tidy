@@ -1,0 +1,543 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="ADB Tidy Animated Product Promo">
+  <defs>
+    <linearGradient id="canvasBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0E17"/>
+      <stop offset="55%" stop-color="#0D1420"/>
+      <stop offset="100%" stop-color="#0B1922"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" cx="22%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowSky" cx="82%" cy="22%" r="45%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#14B8A6"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="laserGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#5EEAD4" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="iconBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#11323A"/>
+    </linearGradient>
+    <pattern id="dotGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#334155" fill-opacity="0.4"/>
+    </pattern>
+    <clipPath id="phoneScreenClip">
+      <rect x="100" y="144" width="192" height="368" rx="22"/>
+    </clipPath>
+    <clipPath id="windowClip">
+      <rect x="424" y="124" width="728" height="420" rx="16"/>
+    </clipPath>
+  </defs>
+
+  <style>
+    .f { font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .mono { font-family: "Cascadia Code", "JetBrains Mono", "Consolas", monospace; }
+
+    /* Continuous USB-C data stream pulses */
+    .cable-pulse {
+      stroke-dasharray: 18 30;
+      animation: cableFlow 1.2s linear infinite;
+    }
+    @keyframes cableFlow {
+      from { stroke-dashoffset: 48; }
+      to   { stroke-dashoffset: 0; }
+    }
+
+    /* Subtle pulse on live status dot */
+    .live-dot { animation: dotPulse 1.6s ease-in-out infinite; }
+    @keyframes dotPulse {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0.35; }
+    }
+
+    /* Phone scan laser sweep (active during Scene 1: 0%..26%) */
+    .scan-laser { animation: laserMove 12s ease-in-out infinite; }
+    @keyframes laserMove {
+      0%   { transform: translateY(0px); opacity: 0; }
+      3%   { transform: translateY(0px); opacity: 1; }
+      14%  { transform: translateY(310px); opacity: 1; }
+      24%  { transform: translateY(20px); opacity: 0.9; }
+      27%  { transform: translateY(0px); opacity: 0; }
+      100% { transform: translateY(0px); opacity: 0; }
+    }
+
+    /* Phone storage ring animation: 69% amber -> 48% teal */
+    .ring-arc {
+      stroke-dasharray: 326.73;
+      animation: ringClean 12s ease-in-out infinite;
+    }
+    @keyframes ringClean {
+      0%, 28%  { stroke-dashoffset: 101; stroke: #F59E0B; }
+      44%, 94% { stroke-dashoffset: 170; stroke: #2DD4BF; }
+      100%     { stroke-dashoffset: 101; stroke: #F59E0B; }
+    }
+    .ring-before { animation: showBefore 12s ease-in-out infinite; }
+    .ring-after  { animation: showAfter 12s ease-in-out infinite; }
+    @keyframes showBefore {
+      0%, 34%  { opacity: 1; }
+      39%, 95% { opacity: 0; }
+      100%     { opacity: 1; }
+    }
+    @keyframes showAfter {
+      0%, 36%  { opacity: 0; }
+      42%, 95% { opacity: 1; }
+      100%     { opacity: 0; }
+    }
+
+    /* Phone micro chips progressive reveal */
+    .pchip1 { animation: pchip1Anim 12s ease-out infinite; }
+    .pchip2 { animation: pchip2Anim 12s ease-out infinite; }
+    .pchip3 { animation: pchip3Anim 12s ease-out infinite; }
+    .pfreed { animation: pfreedAnim 12s ease-out infinite; }
+    @keyframes pchip1Anim { 0%,4%{opacity:0.25} 10%,95%{opacity:1} 100%{opacity:0.25} }
+    @keyframes pchip2Anim { 0%,30%{opacity:0.25} 38%,95%{opacity:1} 100%{opacity:0.25} }
+    @keyframes pchip3Anim { 0%,56%{opacity:0.25} 64%,95%{opacity:1} 100%{opacity:0.25} }
+    @keyframes pfreedAnim { 0%,36%{opacity:0;transform:translateY(6px)} 43%,94%{opacity:1;transform:translateY(0)} 100%{opacity:0;transform:translateY(6px)} }
+
+    /* Top step pills highlight in sync with 4 beats */
+    .pill1 { animation: pill1On 12s ease-in-out infinite; }
+    .pill2 { animation: pill2On 12s ease-in-out infinite; }
+    .pill3 { animation: pill3On 12s ease-in-out infinite; }
+    .pill4 { animation: pill4On 12s ease-in-out infinite; }
+    @keyframes pill1On { 0%,24%{opacity:1} 26%,98%{opacity:0.38} 100%{opacity:1} }
+    @keyframes pill2On { 0%,24%{opacity:0.38} 26%,53%{opacity:1} 55%,100%{opacity:0.38} }
+    @keyframes pill3On { 0%,53%{opacity:0.38} 55%,79%{opacity:1} 81%,100%{opacity:0.38} }
+    @keyframes pill4On { 0%,79%{opacity:0.38} 81%,98%{opacity:1} 100%{opacity:0.38} }
+
+    /* Sidebar active indicator sliding smoothly down tabs */
+    .nav-active { animation: navSlide 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    @keyframes navSlide {
+      0%, 23%   { transform: translateY(0px); }
+      26%, 52%  { transform: translateY(42px); }
+      55%, 78%  { transform: translateY(84px); }
+      81%, 97%  { transform: translateY(126px); }
+      100%      { transform: translateY(0px); }
+    }
+
+    /* 4 crossfading viewport scenes inside the desktop window */
+    .scene1 { animation: s1Vis 12s ease-in-out infinite; }
+    .scene2 { animation: s2Vis 12s ease-in-out infinite; }
+    .scene3 { animation: s3Vis 12s ease-in-out infinite; }
+    .scene4 { animation: s4Vis 12s ease-in-out infinite; }
+
+    @keyframes s1Vis {
+      0%      { opacity: 0; transform: translateY(8px); }
+      3%, 23% { opacity: 1; transform: translateY(0px); }
+      26%     { opacity: 0; transform: translateY(-6px); }
+      100%    { opacity: 0; }
+    }
+    @keyframes s2Vis {
+      0%, 24%  { opacity: 0; transform: translateY(8px); }
+      27%, 52% { opacity: 1; transform: translateY(0px); }
+      55%      { opacity: 0; transform: translateY(-6px); }
+      100%     { opacity: 0; }
+    }
+    @keyframes s3Vis {
+      0%, 53%  { opacity: 0; transform: translateY(8px); }
+      56%, 78% { opacity: 1; transform: translateY(0px); }
+      81%      { opacity: 0; transform: translateY(-6px); }
+      100%     { opacity: 0; }
+    }
+    @keyframes s4Vis {
+      0%, 79%  { opacity: 0; transform: translateY(8px); }
+      82%, 97% { opacity: 1; transform: translateY(0px); }
+      100%     { opacity: 0; transform: translateY(-4px); }
+    }
+
+    /* Scene 1 progress bar fill */
+    .s1-bar {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: s1Fill 12s ease-out infinite;
+    }
+    @keyframes s1Fill {
+      0%, 2%   { transform: scaleX(0.06); }
+      21%, 26% { transform: scaleX(1); }
+      27%, 100%{ transform: scaleX(0.06); }
+    }
+
+    /* Scene 2 storage gauge shrinking after safe cleanup */
+    .s2-gauge {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: s2Shrink 12s ease-in-out infinite;
+    }
+    @keyframes s2Shrink {
+      0%, 31%  { transform: scaleX(0.76); fill: #F59E0B; }
+      44%, 56% { transform: scaleX(0.49); fill: #2DD4BF; }
+      57%, 100%{ transform: scaleX(0.76); fill: #F59E0B; }
+    }
+    .s2-badge { animation: s2Pop 12s ease-out infinite; }
+    @keyframes s2Pop {
+      0%, 36%  { opacity: 0; transform: translateX(10px); }
+      42%, 53% { opacity: 1; transform: translateX(0px); }
+      56%, 100%{ opacity: 0; }
+    }
+
+    /* Scene 3 status pills popping in */
+    .s3-ok {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: s3Done 12s ease-out infinite;
+    }
+    @keyframes s3Done {
+      0%, 60%  { opacity: 0; transform: scale(0.92); }
+      65%, 79% { opacity: 1; transform: scale(1); }
+      82%, 100%{ opacity: 0; }
+    }
+
+    /* Sparkle gentle float on Scene 4 */
+    .spark-float {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: sparkBob 2.4s ease-in-out infinite;
+    }
+    @keyframes sparkBob {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-5px); }
+    }
+
+    /* Footer loop progress */
+    .loop-bar {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: loopSweep 12s linear infinite;
+    }
+    @keyframes loopSweep {
+      0%   { transform: scaleX(0); }
+      100% { transform: scaleX(1); }
+    }
+  </style>
+
+  <!-- Outer Backdrop -->
+  <rect width="1200" height="630" fill="url(#canvasBg)"/>
+  <rect width="1200" height="630" fill="url(#dotGrid)"/>
+  <rect width="1200" height="630" fill="url(#glowTeal)"/>
+  <rect width="1200" height="630" fill="url(#glowSky)"/>
+  <rect x="16" y="16" width="1168" height="598" rx="22" fill="none" stroke="#243044" stroke-width="1.5"/>
+
+  <!-- ================= TOP BRAND & PHASE BAR ================= -->
+  <!-- Brand Icon -->
+  <g transform="translate(46, 40)">
+    <rect x="0" y="0" width="48" height="48" rx="13" fill="url(#iconBg)" stroke="#2DD4BF" stroke-opacity="0.65" stroke-width="1.8"/>
+    <rect x="13" y="8" width="22" height="32" rx="5" fill="none" stroke="#94A3B8" stroke-opacity="0.4" stroke-width="1.8"/>
+    <path d="M24 14 C24.7 20, 28 23.3, 34 24 C28 24.7, 24.7 28, 24 34 C23.3 28, 20 24.7, 14 24 C20 23.3, 23.3 20, 24 14 Z" fill="url(#brandGrad)"/>
+    <circle cx="34.5" cy="14" r="2.2" fill="#38BDF8"/>
+  </g>
+  <text x="108" y="62" class="f" font-size="23" font-weight="700" fill="#F8FAFC">ADB Tidy</text>
+  <rect x="224" y="44" width="70" height="21" rx="6" fill="#132D2E" stroke="#2DD4BF" stroke-opacity="0.5"/>
+  <text x="259" y="59" class="mono" font-size="10.5" font-weight="700" fill="#5EEAD4" text-anchor="middle">NO ROOT</text>
+  <rect x="302" y="44" width="96" height="21" rx="6" fill="#142338" stroke="#38BDF8" stroke-opacity="0.45"/>
+  <text x="350" y="59" class="mono" font-size="10.5" font-weight="700" fill="#7DD3FC" text-anchor="middle">BUNDLED ADB</text>
+  <text x="108" y="84" class="f" font-size="12.5" fill="#94A3B8">安卓存储空间审计 · MD5 防误删清理 · 后台进程与权限可逆治理</text>
+
+  <!-- Right 4 Phase Pills -->
+  <g class="pill1">
+    <rect x="632" y="46" width="120" height="36" rx="10" fill="#132D2E" stroke="#2DD4BF" stroke-width="1.3"/>
+    <circle cx="650" cy="64" r="4" fill="#2DD4BF" class="live-dot"/>
+    <text x="662" y="69" class="f" font-size="12.5" font-weight="700" fill="#E2FBF7">01 只读扫描</text>
+  </g>
+  <g class="pill2">
+    <rect x="764" y="46" width="120" height="36" rx="10" fill="#132D2E" stroke="#2DD4BF" stroke-width="1.3"/>
+    <circle cx="782" cy="64" r="4" fill="#10B981"/>
+    <text x="794" y="69" class="f" font-size="12.5" font-weight="700" fill="#E2FBF7">02 安全清理</text>
+  </g>
+  <g class="pill3">
+    <rect x="896" y="46" width="120" height="36" rx="10" fill="#132D2E" stroke="#2DD4BF" stroke-width="1.3"/>
+    <circle cx="914" cy="64" r="4" fill="#F59E0B"/>
+    <text x="926" y="69" class="f" font-size="12.5" font-weight="700" fill="#E2FBF7">03 进程治理</text>
+  </g>
+  <g class="pill4">
+    <rect x="1028" y="46" width="124" height="36" rx="10" fill="#132D2E" stroke="#2DD4BF" stroke-width="1.3"/>
+    <circle cx="1046" cy="64" r="4" fill="#38BDF8"/>
+    <text x="1058" y="69" class="f" font-size="12.5" font-weight="700" fill="#E2FBF7">04 回滚守护</text>
+  </g>
+
+  <line x1="46" y1="104" x2="1154" y2="104" stroke="#1E293B" stroke-width="1"/>
+
+  <!-- ================= LEFT STAGE: ANDROID PHONE + USB-C CABLE ================= -->
+  <!-- Animated USB-C Data Cable connecting phone to desktop window -->
+  <path d="M 196 524 L 196 552 Q 196 568 212 568 L 352 568 Q 378 568 378 542 L 378 368 Q 378 346 400 346 L 424 346"
+        fill="none" stroke="#1E293B" stroke-width="9" stroke-linecap="round"/>
+  <path d="M 196 524 L 196 552 Q 196 568 212 568 L 352 568 Q 378 568 378 542 L 378 368 Q 378 346 400 346 L 424 346"
+        fill="none" stroke="#2DD4BF" stroke-width="3" stroke-linecap="round" class="cable-pulse"/>
+  <!-- USB-C plug cap -->
+  <rect x="184" y="518" width="24" height="16" rx="4" fill="#334155" stroke="#2DD4BF" stroke-width="1.2"/>
+  <rect x="242" y="556" width="84" height="22" rx="6" fill="#111827" stroke="#263042"/>
+  <text x="284" y="571" class="mono" font-size="10.5" font-weight="700" fill="#5EEAD4" text-anchor="middle">USB / Wi-Fi</text>
+
+  <!-- Phone Outer Frame -->
+  <rect x="88" y="132" width="216" height="392" rx="30" fill="#131B29" stroke="#2B394F" stroke-width="2.2"/>
+  <!-- Side power/volume buttons -->
+  <rect x="304" y="210" width="3.5" height="44" rx="1.5" fill="#334155"/>
+  <rect x="304" y="268" width="3.5" height="26" rx="1.5" fill="#334155"/>
+  <!-- Inner Screen -->
+  <rect x="100" y="144" width="192" height="368" rx="22" fill="#0B101B" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="196" cy="158" r="4.5" fill="#1E293B"/>
+
+  <g clip-path="url(#phoneScreenClip)">
+    <text x="196" y="183" class="mono" font-size="10.5" fill="#64748B" text-anchor="middle">Android · ADB Connected</text>
+
+    <!-- Storage Ring Gauge -->
+    <circle cx="196" cy="256" r="52" fill="none" stroke="#1E293B" stroke-width="11"/>
+    <circle cx="196" cy="256" r="52" fill="none" stroke="#F59E0B" stroke-width="11"
+            stroke-linecap="round" transform="rotate(-90 196 256)" class="ring-arc"/>
+    <g class="ring-before">
+      <text x="196" y="253" class="f" font-size="24" font-weight="700" fill="#F8FAFC" text-anchor="middle">69%</text>
+      <text x="196" y="272" class="f" font-size="11" fill="#F59E0B" text-anchor="middle">已用空间</text>
+    </g>
+    <g class="ring-after">
+      <text x="196" y="253" class="f" font-size="24" font-weight="700" fill="#5EEAD4" text-anchor="middle">48%</text>
+      <text x="196" y="272" class="f" font-size="11" fill="#10B981" text-anchor="middle">已安全释放</text>
+    </g>
+
+    <!-- Progressive micro status cards -->
+    <g class="pchip1">
+      <rect x="116" y="330" width="160" height="28" rx="7" fill="#131C2B" stroke="#1E3342"/>
+      <text x="128" y="348" class="f" font-size="11.5" fill="#94A3B8">✓ 100% 只读无损扫描</text>
+    </g>
+    <g class="pchip2">
+      <rect x="116" y="366" width="160" height="28" rx="7" fill="#102924" stroke="#10B981" stroke-opacity="0.45"/>
+      <text x="128" y="384" class="f" font-size="11.5" fill="#6EE7B7">✓ 缓存与 MD5 重复已清</text>
+    </g>
+    <g class="pchip3">
+      <rect x="116" y="402" width="160" height="28" rx="7" fill="#122436" stroke="#38BDF8" stroke-opacity="0.45"/>
+      <text x="128" y="420" class="f" font-size="11.5" fill="#7DD3FC">✓ 后台耗电权限已收敛</text>
+    </g>
+
+    <!-- Freed Pill -->
+    <g class="pfreed">
+      <rect x="122" y="446" width="148" height="32" rx="16" fill="#0F2D24" stroke="#10B981" stroke-width="1.2"/>
+      <text x="196" y="467" class="mono" font-size="13" font-weight="700" fill="#34D399" text-anchor="middle">+13.15 GB FREE</text>
+    </g>
+
+    <!-- Bottom pill indicator -->
+    <rect x="166" y="498" width="60" height="4" rx="2" fill="#334155"/>
+
+    <!-- Laser Scan Beam (Scene 1) -->
+    <g class="scan-laser">
+      <rect x="104" y="168" width="184" height="3.5" rx="2" fill="url(#laserGrad)"/>
+      <rect x="104" y="171.5" width="184" height="18" fill="#2DD4BF" fill-opacity="0.09"/>
+    </g>
+  </g>
+
+  <!-- OEM compatibility label under phone -->
+  <text x="196" y="594" class="mono" font-size="11" fill="#64748B" text-anchor="middle">One UI · ColorOS · HyperOS · AOSP</text>
+
+  <!-- ================= RIGHT STAGE: DESKTOP GUI MOCKUP ================= -->
+  <rect x="424" y="124" width="728" height="420" rx="16" fill="#0F1520" stroke="#263348" stroke-width="1.8"/>
+
+  <g clip-path="url(#windowClip)">
+    <!-- Window Title Bar -->
+    <rect x="424" y="124" width="728" height="38" fill="#131A26"/>
+    <line x1="424" y1="162" x2="1152" y2="162" stroke="#243044" stroke-width="1"/>
+    <circle cx="446" cy="143" r="5.5" fill="#EF4444" fill-opacity="0.85"/>
+    <circle cx="464" cy="143" r="5.5" fill="#F59E0B" fill-opacity="0.85"/>
+    <circle cx="482" cy="143" r="5.5" fill="#10B981" fill-opacity="0.85"/>
+    <text x="506" y="147" class="f" font-size="12.5" font-weight="600" fill="#CBD5E1">ADB Tidy v0.1.0  ·  Galaxy S22 Ultra (Android 14 / One UI)</text>
+    <rect x="1028" y="132" width="110" height="22" rx="11" fill="#0F2D24" stroke="#10B981" stroke-opacity="0.5"/>
+    <circle cx="1042" cy="143" r="3.5" fill="#10B981" class="live-dot"/>
+    <text x="1052" y="147" class="f" font-size="11" font-weight="700" fill="#6EE7B7">内置 ADB 就绪</text>
+
+    <!-- Sidebar Rail -->
+    <rect x="424" y="162" width="132" height="382" fill="#111722"/>
+    <line x1="556" y1="162" x2="556" y2="544" stroke="#243044" stroke-width="1"/>
+
+    <!-- Sliding Active Nav Highlight -->
+    <g class="nav-active">
+      <rect x="434" y="180" width="112" height="34" rx="8" fill="#16353D"/>
+      <rect x="434" y="185" width="3.5" height="24" rx="2" fill="#2DD4BF"/>
+    </g>
+    <text x="448" y="201" class="f" font-size="12.5" font-weight="600" fill="#E2E8F0">概览与扫描</text>
+    <text x="448" y="243" class="f" font-size="12.5" font-weight="600" fill="#94A3B8">存储与清理</text>
+    <text x="448" y="285" class="f" font-size="12.5" font-weight="600" fill="#94A3B8">进程与权限</text>
+    <text x="448" y="327" class="f" font-size="12.5" font-weight="600" fill="#94A3B8">快照与恢复</text>
+
+    <!-- Sidebar bottom pills -->
+    <rect x="436" y="472" width="108" height="24" rx="6" fill="#182030" stroke="#263042"/>
+    <text x="490" y="488" class="f" font-size="10.5" fill="#94A3B8" text-anchor="middle">热插拔自动检测</text>
+    <rect x="436" y="504" width="108" height="24" rx="6" fill="#182030" stroke="#263042"/>
+    <text x="490" y="520" class="f" font-size="10.5" fill="#94A3B8" text-anchor="middle">深 / 浅双主题</text>
+
+    <!-- ================ SCENE 1 (0s-3s): READ-ONLY FULL SCAN ================ -->
+    <g class="scene1">
+      <text x="580" y="198" class="f" font-size="16" font-weight="700" fill="#F8FAFC">01 · 全面只读扫描（零改动 · 随时可取消）</text>
+      <text x="580" y="218" class="f" font-size="12" fill="#94A3B8">自动拉取存储目录、应用占用、MD5 校验、累计 CPU 耗时与特殊权限状态</text>
+
+      <!-- Live Progress Bar -->
+      <rect x="580" y="234" width="548" height="12" rx="6" fill="#1A2232" stroke="#263348"/>
+      <rect x="580" y="234" width="548" height="12" rx="6" fill="url(#barGrad)" class="s1-bar"/>
+
+      <!-- 2x2 Scan Module Cards -->
+      <rect x="580" y="266" width="266" height="106" rx="12" fill="#151D2B" stroke="#263348"/>
+      <text x="598" y="294" class="f" font-size="13.5" font-weight="700" fill="#5EEAD4">✓ 外部存储 &amp; 大文件分级</text>
+      <text x="598" y="318" class="f" font-size="11.5" fill="#94A3B8">扫描缓存 / 缩略图 / 日志与 &gt;50MB</text>
+      <text x="598" y="338" class="f" font-size="11.5" fill="#94A3B8">个人媒体隔离展示，绝不默认勾选</text>
+
+      <rect x="862" y="266" width="266" height="106" rx="12" fill="#151D2B" stroke="#263348"/>
+      <text x="880" y="294" class="f" font-size="13.5" font-weight="700" fill="#5EEAD4">✓ 过滤 diskstats 幽灵残留</text>
+      <text x="880" y="318" class="f" font-size="11.5" fill="#94A3B8">与 pm list packages 交叉比对</text>
+      <text x="880" y="338" class="f" font-size="11.5" fill="#94A3B8">同时揪出已卸载应用的孤儿目录</text>
+
+      <rect x="580" y="388" width="266" height="106" rx="12" fill="#151D2B" stroke="#263348"/>
+      <text x="598" y="416" class="f" font-size="13.5" font-weight="700" fill="#7DD3FC">✓ 设备端实测 MD5 去重</text>
+      <text x="598" y="440" class="f" font-size="11.5" fill="#94A3B8">同体积 / (1) 副本实算哈希校验</text>
+      <text x="598" y="460" class="f" font-size="11.5" fill="#94A3B8">删前一刻二次复核，完整保留主副本</text>
+
+      <rect x="862" y="388" width="266" height="106" rx="12" fill="#151D2B" stroke="#263348"/>
+      <text x="880" y="416" class="f" font-size="13.5" font-weight="700" fill="#FBBF24">✓ 累计 CPU &amp; 权限透视</text>
+      <text x="880" y="440" class="f" font-size="11.5" fill="#94A3B8">追踪开机以来高耗电偷跑进程</text>
+      <text x="880" y="460" class="f" font-size="11.5" fill="#94A3B8">一目了然 Doze / 无障碍 / 通知监听</text>
+    </g>
+
+    <!-- ================ SCENE 2 (3s-6.5s): SAFE CLEANUP ================ -->
+    <g class="scene2">
+      <text x="580" y="198" class="f" font-size="16" font-weight="700" fill="#F8FAFC">02 · 四级存储清单 · 一键安全释放空间</text>
+
+      <!-- Live Storage Bar Card -->
+      <rect x="580" y="214" width="548" height="68" rx="12" fill="#151D2B" stroke="#263348"/>
+      <text x="598" y="238" class="f" font-size="12.5" font-weight="700" fill="#E2E8F0">机身存储空间实时变化 (df -k /data)</text>
+      <rect x="598" y="250" width="376" height="12" rx="6" fill="#0B101B" stroke="#263348"/>
+      <rect x="598" y="250" width="376" height="12" rx="6" fill="#F59E0B" class="s2-gauge"/>
+      <g class="s2-badge">
+        <rect x="990" y="232" width="124" height="32" rx="16" fill="#0F2D24" stroke="#10B981" stroke-width="1.3"/>
+        <text x="1052" y="253" class="mono" font-size="12.5" font-weight="700" fill="#34D399" text-anchor="middle">+13.15 GB</text>
+      </g>
+
+      <!-- Checkable Rows -->
+      <!-- Row 1 -->
+      <rect x="580" y="296" width="548" height="46" rx="10" fill="#151D2B" stroke="#243044"/>
+      <rect x="596" y="310" width="18" height="18" rx="4" fill="#14B8A6"/>
+      <text x="605" y="323" class="f" font-size="12" font-weight="700" fill="#042F2E" text-anchor="middle">✓</text>
+      <rect x="626" y="308" width="56" height="22" rx="6" fill="#0F2D24" stroke="#10B981"/>
+      <circle cx="640" cy="319" r="3.5" fill="#10B981"/>
+      <text x="661" y="323" class="f" font-size="11" font-weight="700" fill="#34D399" text-anchor="middle">安全</text>
+      <text x="696" y="323" class="f" font-size="13" fill="#E2E8F0">系统私有缓存 + QQ / 音乐播放缓存</text>
+      <text x="1112" y="323" class="mono" font-size="13" font-weight="700" fill="#5EEAD4" text-anchor="end">9.50 GB</text>
+
+      <!-- Row 2 -->
+      <rect x="580" y="352" width="548" height="46" rx="10" fill="#151D2B" stroke="#243044"/>
+      <rect x="596" y="366" width="18" height="18" rx="4" fill="#14B8A6"/>
+      <text x="605" y="379" class="f" font-size="12" font-weight="700" fill="#042F2E" text-anchor="middle">✓</text>
+      <rect x="626" y="364" width="56" height="22" rx="6" fill="#0F2D24" stroke="#10B981"/>
+      <circle cx="640" cy="375" r="3.5" fill="#10B981"/>
+      <text x="661" y="379" class="f" font-size="11" font-weight="700" fill="#34D399" text-anchor="middle">安全</text>
+      <text x="696" y="379" class="f" font-size="13" fill="#E2E8F0">已验 MD5 重复副本 &amp; 已解压旧包（保留主文件）</text>
+      <text x="1112" y="379" class="mono" font-size="13" font-weight="700" fill="#5EEAD4" text-anchor="end">180 MB</text>
+
+      <!-- Row 3 -->
+      <rect x="580" y="408" width="548" height="46" rx="10" fill="#151D2B" stroke="#243044"/>
+      <rect x="596" y="422" width="18" height="18" rx="4" fill="#14B8A6"/>
+      <text x="605" y="435" class="f" font-size="12" font-weight="700" fill="#042F2E" text-anchor="middle">✓</text>
+      <rect x="626" y="420" width="56" height="22" rx="6" fill="#2F2411" stroke="#F59E0B"/>
+      <circle cx="640" cy="431" r="3.5" fill="#F59E0B"/>
+      <text x="661" y="435" class="f" font-size="11" font-weight="700" fill="#FBBF24" text-anchor="middle">残留</text>
+      <text x="696" y="435" class="f" font-size="13" fill="#E2E8F0">已卸载应用孤儿残留目录 (Android/data)</text>
+      <text x="1112" y="435" class="mono" font-size="13" font-weight="700" fill="#FBBF24" text-anchor="end">640 MB</text>
+
+      <!-- Row 4 (Unchecked personal large file with backup hint) -->
+      <rect x="580" y="464" width="548" height="50" rx="10" fill="#18171C" stroke="#F97316" stroke-opacity="0.45"/>
+      <rect x="596" y="480" width="18" height="18" rx="4" fill="none" stroke="#64748B" stroke-width="1.5"/>
+      <rect x="626" y="478" width="56" height="22" rx="6" fill="#331E12" stroke="#F97316"/>
+      <circle cx="640" cy="489" r="3.5" fill="#F97316"/>
+      <text x="661" y="493" class="f" font-size="11" font-weight="700" fill="#FB923C" text-anchor="middle">谨慎</text>
+      <text x="696" y="487" class="f" font-size="12.5" fill="#E2E8F0">大体积个人录屏 · 默认不勾选</text>
+      <text x="696" y="504" class="f" font-size="11" fill="#94A3B8">右键支持先「adb pull 备份到电脑」，删除需二次确认锁</text>
+      <text x="1112" y="493" class="mono" font-size="13" font-weight="700" fill="#FB923C" text-anchor="end">15.5 GB</text>
+    </g>
+
+    <!-- ================ SCENE 3 (6.5s-9.6s): PROCESS AUDIT & LOCK ================ -->
+    <g class="scene3">
+      <text x="580" y="198" class="f" font-size="16" font-weight="700" fill="#F8FAFC">03 · 后台高耗电治理 · 精准权限手术</text>
+      <text x="580" y="218" class="f" font-size="12" fill="#94A3B8">揪出长期偷跑 CPU 的预装/协同进程，撤销单个权限绝不误伤 GKD / Scene</text>
+
+      <!-- Process Card 1 -->
+      <rect x="580" y="236" width="548" height="62" rx="12" fill="#151D2B" stroke="#263348"/>
+      <rect x="596" y="254" width="56" height="24" rx="6" fill="#33161A" stroke="#EF4444"/>
+      <circle cx="610" cy="266" r="3.5" fill="#EF4444"/>
+      <text x="631" y="270" class="f" font-size="11" font-weight="700" fill="#F87171" text-anchor="middle">重点</text>
+      <text x="666" y="261" class="f" font-size="13.5" font-weight="700" fill="#F8FAFC">连接至 Windows (Link to Windows)</text>
+      <text x="666" y="281" class="mono" font-size="11.5" fill="#94A3B8">累计 CPU 02:01:15 · 挂载通知监听</text>
+      <g class="s3-ok">
+        <rect x="974" y="253" width="138" height="28" rx="14" fill="#0F2D24" stroke="#10B981"/>
+        <text x="1043" y="271" class="f" font-size="11.5" font-weight="700" fill="#34D399" text-anchor="middle">✓ 关监听 + 冻结</text>
+      </g>
+
+      <!-- Process Card 2 -->
+      <rect x="580" y="310" width="548" height="62" rx="12" fill="#151D2B" stroke="#263348"/>
+      <rect x="596" y="328" width="56" height="24" rx="6" fill="#33161A" stroke="#EF4444"/>
+      <circle cx="610" cy="340" r="3.5" fill="#EF4444"/>
+      <text x="631" y="344" class="f" font-size="11" font-weight="700" fill="#F87171" text-anchor="middle">重点</text>
+      <text x="666" y="335" class="f" font-size="13.5" font-weight="700" fill="#F8FAFC">厂商预装生活助手 / 智能建议</text>
+      <text x="666" y="355" class="mono" font-size="11.5" fill="#94A3B8">双进程常驻 389 MB · Doze 白名单 B=5</text>
+      <g class="s3-ok">
+        <rect x="974" y="327" width="138" height="28" rx="14" fill="#0F2D24" stroke="#10B981"/>
+        <text x="1043" y="345" class="f" font-size="11.5" font-weight="700" fill="#34D399" text-anchor="middle">✓ 移白名单 + 冻结</text>
+      </g>
+
+      <!-- Process Card 3 -->
+      <rect x="580" y="384" width="548" height="62" rx="12" fill="#151D2B" stroke="#263348"/>
+      <rect x="596" y="402" width="56" height="24" rx="6" fill="#2F2411" stroke="#F59E0B"/>
+      <circle cx="610" cy="414" r="3.5" fill="#F59E0B"/>
+      <text x="631" y="418" class="f" font-size="11" font-weight="700" fill="#FBBF24" text-anchor="middle">权限</text>
+      <text x="666" y="409" class="f" font-size="13.5" font-weight="700" fill="#F8FAFC">车联 / 远程控制无障碍精准关闭</text>
+      <text x="666" y="429" class="mono" font-size="11.5" fill="#94A3B8">精准移除目标组件 · 完整保留 GKD / Scene</text>
+      <g class="s3-ok">
+        <rect x="974" y="401" width="138" height="28" rx="14" fill="#122436" stroke="#38BDF8"/>
+        <text x="1043" y="419" class="f" font-size="11.5" font-weight="700" fill="#7DD3FC" text-anchor="middle">✓ 已校验不误伤</text>
+      </g>
+
+      <!-- Safety Lock Highlight Strip -->
+      <rect x="580" y="460" width="548" height="54" rx="12" fill="#2B1419" stroke="#EF4444" stroke-opacity="0.75" stroke-width="1.3"/>
+      <text x="600" y="484" class="f" font-size="13" font-weight="700" fill="#FCA5A5">🔒 重要文件 / 重要进程二次确认安全锁</text>
+      <text x="600" y="503" class="f" font-size="11.5" fill="#E2C2C7">涉及个人大文件、微信/QQ/手表或系统组件冻结时，需勾选确认并输入「确认 / YES」解锁</text>
+    </g>
+
+    <!-- ================ SCENE 4 (9.6s-12s): HERO FINALE & ROLLBACK ================ -->
+    <g class="scene4">
+      <g class="spark-float" transform="translate(818, 184)">
+        <rect x="0" y="0" width="68" height="68" rx="18" fill="url(#iconBg)" stroke="#2DD4BF" stroke-width="2"/>
+        <rect x="19" y="12" width="30" height="44" rx="7" fill="none" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.2"/>
+        <path d="M34 20 C35 28.5, 39.5 33, 48 34 C39.5 35, 35 39.5, 34 48 C33 39.5, 28.5 35, 20 34 C28.5 33, 33 28.5, 34 20 Z" fill="url(#brandGrad)"/>
+        <circle cx="48" cy="20" r="3" fill="#38BDF8"/>
+      </g>
+
+      <text x="852" y="284" class="f" font-size="24" font-weight="700" fill="#F8FAFC" text-anchor="middle">ADB Tidy · 开源无 Root 安卓清理工作台</text>
+      <text x="852" y="308" class="f" font-size="12.5" fill="#94A3B8" text-anchor="middle">先只读扫描 · 再逐项勾选 · 变更自动快照 · 随时一键回滚</text>
+
+      <!-- 2x2 Summary Highlight Pills -->
+      <rect x="596" y="330" width="248" height="46" rx="10" fill="#151D2B" stroke="#2DD4BF" stroke-opacity="0.45"/>
+      <text x="720" y="358" class="f" font-size="13" font-weight="600" fill="#E2E8F0" text-anchor="middle">📦 内置官方 ADB · 无 CMD 黑框</text>
+
+      <rect x="860" y="330" width="248" height="46" rx="10" fill="#151D2B" stroke="#10B981" stroke-opacity="0.45"/>
+      <text x="984" y="358" class="f" font-size="13" font-weight="600" fill="#E2E8F0" text-anchor="middle">🛡️ MD5 防误删 · 重要项二次锁</text>
+
+      <rect x="596" y="390" width="248" height="46" rx="10" fill="#151D2B" stroke="#38BDF8" stroke-opacity="0.45"/>
+      <text x="720" y="418" class="f" font-size="13" font-weight="600" fill="#E2E8F0" text-anchor="middle">⏪ 自动快照保存 · 一键无痛回滚</text>
+
+      <rect x="860" y="390" width="248" height="46" rx="10" fill="#151D2B" stroke="#F59E0B" stroke-opacity="0.45"/>
+      <text x="984" y="418" class="f" font-size="13" font-weight="600" fill="#E2E8F0" text-anchor="middle">📶 热插拔监听 · 无线调试 &amp; 备份</text>
+
+      <!-- GitHub CTA Pill -->
+      <rect x="668" y="460" width="368" height="40" rx="20" fill="url(#barGrad)"/>
+      <text x="852" y="485" class="mono" font-size="13.5" font-weight="700" fill="#06201D" text-anchor="middle">github.com/shanyao114/adb-tidy · MIT-NC</text>
+    </g>
+  </g>
+
+  <!-- ================= BOTTOM FOOTER TIMELINE ================= -->
+  <text x="424" y="594" class="f" font-size="12" fill="#64748B">纯桌面本地运行 · 开源透明 · 支持外置 JSON 社区规则扩展</text>
+  <rect x="892" y="586" width="260" height="6" rx="3" fill="#1E293B"/>
+  <rect x="892" y="586" width="260" height="6" rx="3" fill="url(#barGrad)" class="loop-bar"/>
+</svg>
