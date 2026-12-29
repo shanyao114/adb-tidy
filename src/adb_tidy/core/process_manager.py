@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import datetime
 import shlex
 import time
 from typing import Callable, Optional
@@ -8,6 +9,7 @@ from typing import Callable, Optional
 from .adb import AdbClient
 from .models import ExecutionItemResult, ExecutionSummary, ScanReport
 from .rules import is_core_protected, lookup_package
+from .storage_state import DeviceSnapshot, make_snapshot_id, save_snapshot
 
 
 def remove_from_colon_list(raw_value: str, match_token: str) -> str:
@@ -97,18 +99,122 @@ class ProcessManager:
         )
         self.adb.shell(serial, cmd, timeout=15)
 
+    def capture_snapshot(self, serial: str, requests: list[ProcessActionRequest]) -> DeviceSnapshot:
+        """Capture current permissions, Doze whitelist, and targeted actions before mutating the device."""
+        acc = self.adb.shell(serial, "settings get secure enabled_accessibility_services 2>/dev/null", timeout=15).strip()
+        acc_en = self.adb.shell(serial, "settings get secure accessibility_enabled 2>/dev/null", timeout=15).strip()
+        nl = self.adb.shell(serial, "settings get secure enabled_notification_listeners 2>/dev/null", timeout=15).strip()
+        wl_raw = self.adb.shell(serial, "dumpsys deviceidle whitelist 2>/dev/null", timeout=15)
+        wl = [
+            l.strip().split(",")[1].strip()
+            for l in wl_raw.splitlines()
+            if l.strip().startswith("user,") and len(l.strip().split(",")) >= 2
+        ]
+        names = list(dict.fromkeys(r.label or lookup_package(r.package_name).label for r in requests))
+        head = "、".join(names[:3]) + (f" 等 {len(names)} 项" if len(names) > 3 else "")
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return DeviceSnapshot(
+            snapshot_id=make_snapshot_id(),
+            serial=serial,
+            created_at=now,
+            summary=f"{now} · 调整 {len(requests)} 步 ({head})",
+            accessibility_services="" if acc == "null" else acc,
+            accessibility_enabled="1" if acc_en == "1" else "0",
+            notification_listeners="" if nl == "null" else nl,
+            doze_user_whitelist=wl,
+            disabled_in_batch=[r.package_name for r in requests if r.action == "disable"],
+            doze_removed_in_batch=[r.package_name for r in requests if r.action == "doze_remove"],
+            restricted_in_batch=[r.package_name for r in requests if r.action == "restrict"],
+        )
+
+    def rollback_snapshot(
+        self,
+        serial: str,
+        snapshot: DeviceSnapshot,
+        progress_cb: Optional[Callable[[int, str], None]] = None,
+    ) -> ExecutionSummary:
+        """Restore packages, Doze whitelist, standby buckets, accessibility, and notification listeners from a snapshot."""
+        summary = ExecutionSummary()
+
+        def emit(pct: int, msg: str) -> None:
+            if progress_cb:
+                progress_cb(pct, msg)
+
+        emit(15, "正在恢复该批次冻结的应用...")
+        for pkg in dict.fromkeys(snapshot.disabled_in_batch):
+            res = self._execute_one(serial, ProcessActionRequest(pkg, "enable"))
+            summary.results.append(res)
+
+        emit(40, "正在恢复该批次移出的 Doze 白名单...")
+        for pkg in dict.fromkeys(snapshot.doze_removed_in_batch):
+            res = self._execute_one(serial, ProcessActionRequest(pkg, "doze_add"))
+            summary.results.append(res)
+
+        emit(55, "正在恢复该批次受限后台分组...")
+        for pkg in dict.fromkeys(snapshot.restricted_in_batch):
+            self.adb.shell(serial, f"am set-standby-bucket {shlex.quote(pkg)} active 2>/dev/null", timeout=15)
+            summary.results.append(
+                ExecutionItemResult(
+                    f"{lookup_package(pkg).label} ({pkg})",
+                    "恢复待机分组",
+                    True,
+                    "已尝试恢复为 active",
+                )
+            )
+
+        emit(75, "正在恢复无障碍服务配置...")
+        if snapshot.accessibility_services:
+            self.adb.shell(
+                serial,
+                f"settings put secure enabled_accessibility_services {shlex.quote(snapshot.accessibility_services)} 2>/dev/null",
+                timeout=15,
+            )
+            self.adb.shell(
+                serial,
+                f"settings put secure accessibility_enabled {shlex.quote(snapshot.accessibility_enabled or '1')} 2>/dev/null",
+                timeout=15,
+            )
+            summary.results.append(ExecutionItemResult("无障碍服务配置", "快照回滚", True, "已还原无障碍服务列表"))
+
+        emit(90, "正在恢复通知监听权限...")
+        if snapshot.notification_listeners:
+            for comp in snapshot.notification_listeners.split(":"):
+                c = comp.strip()
+                if c:
+                    self.adb.shell(serial, f"cmd notification allow_listener {shlex.quote(c)} 2>/dev/null", timeout=15)
+            self.adb.shell(
+                serial,
+                f"settings put secure enabled_notification_listeners {shlex.quote(snapshot.notification_listeners)} 2>/dev/null",
+                timeout=15,
+            )
+            summary.results.append(ExecutionItemResult("通知监听权限", "快照回滚", True, "已还原通知监听列表"))
+
+        emit(100, "快照回滚完成！")
+        return summary
+
     def execute_batch(
         self,
         serial: str,
         requests: list[ProcessActionRequest],
         progress_cb: Optional[Callable[[int, str], None]] = None,
+        save_pre_snapshot: bool = True,
     ) -> ExecutionSummary:
         summary = ExecutionSummary()
+        mutating = [r for r in requests if r.action in ("disable", "doze_remove", "revoke_acc", "revoke_nl", "restrict")]
+        if save_pre_snapshot and mutating:
+            try:
+                if progress_cb:
+                    progress_cb(3, "正在保存变更前快照（支持一键回滚）...")
+                snap = self.capture_snapshot(serial, mutating)
+                save_snapshot(snap)
+            except Exception:
+                pass
+
         total = max(1, len(requests))
 
         for idx, req in enumerate(requests):
             if progress_cb:
-                pct = int((idx / total) * 95)
+                pct = 5 + int((idx / total) * 90)
                 act_name = ACTION_LABELS.get(req.action, req.action)
                 progress_cb(pct, f"正在执行 ({idx + 1}/{len(requests)}): {req.display_target} · {act_name}")
 

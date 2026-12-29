@@ -3,10 +3,12 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -21,11 +23,12 @@ from ...core.process_manager import (
     ProcessActionRequest,
     classify_important_process_requests,
 )
-from ..widgets import ConfirmExecutionDialog, DoubleConfirmDialog, RiskBadge
+from ..widgets import ConfirmExecutionDialog, DoubleConfirmDialog, NumericTableWidgetItem, RiskBadge
 
 
 class ProcessTab(QWidget):
-    actions_requested = Signal(list)  # list[ProcessActionRequest]
+    actions_requested = Signal(list)       # list[ProcessActionRequest]
+    open_app_info_requested = Signal(str)  # package_name
 
     def __init__(self) -> None:
         super().__init__()
@@ -97,6 +100,8 @@ class ProcessTab(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(48)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._update_summary)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_context_menu)
         lay.addWidget(self.table, 1)
 
     def _build_action_options(self, item: ProcessAuditItem) -> list[tuple[str, list[str]]]:
@@ -133,13 +138,14 @@ class ProcessTab(QWidget):
         self._items = list(report.processes)
         self._combos = []
 
+        self.table.setSortingEnabled(False)
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._items))
         for row, p in enumerate(self._items):
             chk = QTableWidgetItem()
             chk.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            # Never auto-check processes; user explicitly chooses which processes/permissions to change!
             chk.setCheckState(Qt.CheckState.Unchecked)
+            chk.setData(Qt.ItemDataRole.UserRole, p)
             self.table.setItem(row, 0, chk)
 
             badge_wrap = QWidget()
@@ -152,14 +158,14 @@ class ProcessTab(QWidget):
             name_item.setToolTip(p.package_name)
             self.table.setItem(row, 2, name_item)
 
-            rss_item = QTableWidgetItem(format_kb(p.rss_kb) if p.rss_kb else "-")
+            rss_item = NumericTableWidgetItem(format_kb(p.rss_kb) if p.rss_kb else "-", p.rss_kb)
             rss_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 3, rss_item)
 
             cpu_txt = p.cpu_time_str
             if p.live_cpu_pct >= 5.0:
                 cpu_txt += f" ({p.live_cpu_pct:.0f}%)"
-            cpu_item = QTableWidgetItem(cpu_txt)
+            cpu_item = NumericTableWidgetItem(cpu_txt, p.cpu_seconds)
             cpu_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 4, cpu_item)
 
@@ -206,6 +212,7 @@ class ProcessTab(QWidget):
         self.table.setColumnWidth(5, 155)
         self.table.setColumnWidth(6, 235)
         self.table.blockSignals(False)
+        self.table.setSortingEnabled(True)
 
         self.chip_all.setText(f"全部 ({len(self._items)})")
         self.chip_rec.setText(f"仅看建议优化 ({sum(1 for p in self._items if p.suggested_actions)})")
@@ -216,13 +223,33 @@ class ProcessTab(QWidget):
         self._apply_filter()
         self._update_summary()
 
+    def _row_item(self, row: int) -> ProcessAuditItem | None:
+        cell = self.table.item(row, 0)
+        val = cell.data(Qt.ItemDataRole.UserRole) if cell else None
+        return val if isinstance(val, ProcessAuditItem) else None
+
+    def _show_context_menu(self, pos) -> None:
+        row = self.table.rowAt(pos.y())
+        p = self._row_item(row) if row >= 0 else None
+        if not p:
+            return
+        menu = QMenu(self)
+        act_copy = menu.addAction("📋 复制包名")
+        act_copy.triggered.connect(lambda: QApplication.clipboard().setText(p.package_name))
+        act_open = menu.addAction("📱 在手机上打开应用详情")
+        act_open.triggered.connect(lambda: self.open_app_info_requested.emit(p.package_name))
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
     def _set_filter_mode(self, mode: str) -> None:
         self._filter_mode = mode
         self._apply_filter()
 
     def _apply_filter(self) -> None:
         q = self.search_input.text().strip().lower()
-        for r, p in enumerate(self._items):
+        for r in range(self.table.rowCount()):
+            p = self._row_item(r)
+            if p is None:
+                continue
             show = True
             if self._filter_mode == "recommended":
                 show = bool(p.suggested_actions)
@@ -237,9 +264,10 @@ class ProcessTab(QWidget):
 
     def _select_high_risk(self) -> None:
         self.table.blockSignals(True)
-        for r, p in enumerate(self._items):
+        for r in range(self.table.rowCount()):
+            p = self._row_item(r)
             cell = self.table.item(r, 0)
-            if cell and not self.table.isRowHidden(r) and p.risk == RiskLevel.HIGH and not p.is_system_core:
+            if cell and p and not self.table.isRowHidden(r) and p.risk == RiskLevel.HIGH and not p.is_system_core:
                 cell.setCheckState(Qt.CheckState.Checked)
         self.table.blockSignals(False)
         self._update_summary()
@@ -255,11 +283,14 @@ class ProcessTab(QWidget):
 
     def _collect_requests(self) -> list[ProcessActionRequest]:
         reqs: list[ProcessActionRequest] = []
-        for r, p in enumerate(self._items):
+        for r in range(self.table.rowCount()):
             cell = self.table.item(r, 0)
-            if not (cell and cell.checkState() == Qt.CheckState.Checked):
+            p = self._row_item(r)
+            if not (cell and p and cell.checkState() == Qt.CheckState.Checked):
                 continue
-            actions: list[str] = self._combos[r].currentData() or []
+            wrap = self.table.cellWidget(r, 6)
+            combo = wrap.findChild(QComboBox) if wrap else None
+            actions: list[str] = (combo.currentData() if combo else None) or []
             for act in actions:
                 comp = ""
                 if act == "revoke_acc":

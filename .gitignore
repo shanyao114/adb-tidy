@@ -15,6 +15,9 @@ dist/
 # Local bundled ADB binaries (fetched automatically via GUI / scripts/fetch_adb.py / GitHub Actions Release)
 vendor/platform-tools/
 
+# Local user state / portable config
+.adb-tidy/
+
 # Local OS / Editor
 .DS_Store
 Thumbs.db

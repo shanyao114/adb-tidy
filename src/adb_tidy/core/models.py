@@ -15,6 +15,7 @@ class RiskLevel(str, Enum):
 class StorageActionKind(str, Enum):
     TRIM_CACHES = "trim_caches"        # pm trim-caches (internal + external system caches)
     CLEAN_DIR = "clean_dir"            # Empty directory contents safely (keep directory)
+    REMOVE_ORPHAN_DIR = "remove_orphan_dir"  # Remove verified uninstalled Android/data or obb residual folder
     KEEP_LATEST_ZIP = "keep_latest"    # Keep newest versioned file, remove older duplicates
     DELETE_FILE = "delete_file"        # Remove a specific file (APK / archive / large file)
     DELETE_DUP_FILE = "delete_dup"     # Re-verify MD5 against keep_path before deleting

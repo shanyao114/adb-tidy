@@ -82,6 +82,22 @@ def build_cleanup_script(items: list[StorageItem]) -> str:
         elif item.action == StorageActionKind.CLEAN_DIR:
             lines.append(f"clean_dir_contents {shlex.quote(item.path)}")
 
+        elif item.action == StorageActionKind.REMOVE_ORPHAN_DIR and item.package_name:
+            op = shlex.quote(item.path)
+            pkg = shlex.quote(item.package_name)
+            lines.extend(
+                [
+                    f"if pm path {pkg} >/dev/null 2>&1; then",
+                    f'  echo "RESULT|ERR|0|0|包 {item.package_name} 当前仍处于已安装状态，出于安全中止删除"',
+                    f"elif [ -d {op} ]; then",
+                    f'  sz=$(du -sk {op} 2>/dev/null | cut -f1)',
+                    f'  rm -rf {op} 2>/dev/null && echo "RESULT|OK|${{sz:-0}}|0|已确认应用未安装，残留目录已彻底移除" || echo "RESULT|ERR|0|0|残留目录删除失败"',
+                    "else",
+                    '  echo "RESULT|SKIP|0|0|残留目录已不存在"',
+                    "fi",
+                ]
+            )
+
         elif item.action == StorageActionKind.KEEP_LATEST_ZIP:
             keep_name = posixpath.basename(item.keep_path)
             lines.append(f"d={shlex.quote(item.path)}")

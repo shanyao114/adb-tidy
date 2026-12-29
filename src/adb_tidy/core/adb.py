@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -28,6 +29,10 @@ ADB_EXE_NAME = "adb.exe" if platform.system() == "Windows" else "adb"
 
 class AdbError(RuntimeError):
     """Raised when an ADB operation fails."""
+
+
+class ScanCancelledError(AdbError):
+    """Raised when the user cancels an in-progress ADB scan or transfer."""
 
 
 @dataclass
@@ -226,27 +231,89 @@ class AdbClient:
         serial: Optional[str] = None,
         timeout: int = 30,
         check: bool = False,
+        cancel_event: Optional[threading.Event] = None,
     ) -> subprocess.CompletedProcess[str]:
         with self._lock:
+            if cancel_event and cancel_event.is_set():
+                raise ScanCancelledError("操作已由用户取消")
             cmd = [self._adb_bin()]
             if serial:
                 cmd.extend(["-s", serial])
             cmd.extend(args)
-            try:
-                proc = subprocess.run(
+
+            if cancel_event is None:
+                try:
+                    proc = subprocess.run(
+                        cmd,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=timeout,
+                        creationflags=_creation_flags(),
+                        startupinfo=_hidden_startupinfo(),
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    raise AdbError(f"ADB 命令超时 ({timeout}s): {' '.join(args[:4])}") from exc
+                except OSError as exc:
+                    raise AdbError(f"无法启动 ADB: {exc}") from exc
+            else:
+                try:
+                    child = subprocess.Popen(
+                        cmd,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        creationflags=_creation_flags(),
+                        startupinfo=_hidden_startupinfo(),
+                    )
+                except OSError as exc:
+                    raise AdbError(f"无法启动 ADB: {exc}") from exc
+
+                deadline = time.monotonic() + timeout
+                out_chunks: list[str] = []
+                err_chunks: list[str] = []
+
+                def _drain(stream, bucket: list[str]) -> None:
+                    try:
+                        bucket.append(stream.read() or "")
+                    except Exception:
+                        pass
+
+                t_out = threading.Thread(target=_drain, args=(child.stdout, out_chunks), daemon=True)
+                t_err = threading.Thread(target=_drain, args=(child.stderr, err_chunks), daemon=True)
+                t_out.start()
+                t_err.start()
+
+                while child.poll() is None:
+                    if cancel_event.is_set():
+                        try:
+                            child.terminate()
+                            child.wait(timeout=2)
+                        except Exception:
+                            try:
+                                child.kill()
+                            except Exception:
+                                pass
+                        raise ScanCancelledError("操作已由用户取消")
+                    if time.monotonic() > deadline:
+                        try:
+                            child.kill()
+                        except Exception:
+                            pass
+                        raise AdbError(f"ADB 命令超时 ({timeout}s): {' '.join(args[:4])}")
+                    time.sleep(0.12)
+
+                t_out.join(timeout=2)
+                t_err.join(timeout=2)
+                proc = subprocess.CompletedProcess(
                     cmd,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=timeout,
-                    creationflags=_creation_flags(),
-                    startupinfo=_hidden_startupinfo(),
+                    child.returncode,
+                    "".join(out_chunks),
+                    "".join(err_chunks),
                 )
-            except subprocess.TimeoutExpired as exc:
-                raise AdbError(f"ADB 命令超时 ({timeout}s): {' '.join(args[:4])}") from exc
-            except OSError as exc:
-                raise AdbError(f"无法启动 ADB: {exc}") from exc
 
             if check and proc.returncode != 0:
                 err = (proc.stderr or proc.stdout or "").strip()
@@ -283,21 +350,46 @@ class AdbClient:
             )
         return devices
 
-    def shell(self, serial: str, command: str, timeout: int = 30) -> str:
-        res = self.run_raw(["shell", command], serial=serial, timeout=timeout)
+    def shell(
+        self,
+        serial: str,
+        command: str,
+        timeout: int = 30,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> str:
+        res = self.run_raw(["shell", command], serial=serial, timeout=timeout, cancel_event=cancel_event)
         return res.stdout or ""
 
-    def run_shell_script(self, serial: str, script_content: str, timeout: int = 120) -> str:
+    def run_shell_script(
+        self,
+        serial: str,
+        script_content: str,
+        timeout: int = 120,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> str:
         """Push a POSIX shell script to /data/local/tmp, run it with LF endings, and always delete it."""
         with self._lock:
+            if cancel_event and cancel_event.is_set():
+                raise ScanCancelledError("操作已由用户取消")
             lf_content = script_content.replace("\r\n", "\n").replace("\r", "\n")
             remote_path = f"/data/local/tmp/adb_tidy_{os.getpid()}_{threading.get_ident()}.sh"
             with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".sh", delete=False, newline="\n") as tf:
                 tf.write(lf_content)
                 local_path = tf.name
             try:
-                self.run_raw(["push", local_path, remote_path], serial=serial, timeout=20, check=True)
-                res = self.run_raw(["shell", f"sh {remote_path}"], serial=serial, timeout=timeout)
+                self.run_raw(
+                    ["push", local_path, remote_path],
+                    serial=serial,
+                    timeout=20,
+                    check=True,
+                    cancel_event=cancel_event,
+                )
+                res = self.run_raw(
+                    ["shell", f"sh {remote_path}"],
+                    serial=serial,
+                    timeout=timeout,
+                    cancel_event=cancel_event,
+                )
                 return res.stdout or ""
             finally:
                 try:
@@ -308,6 +400,47 @@ class AdbClient:
                     self.run_raw(["shell", f"rm -f {remote_path}"], serial=serial, timeout=10)
                 except Exception:
                     pass
+
+    def pull_file(
+        self,
+        serial: str,
+        remote_path: str,
+        local_path: str,
+        timeout: int = 600,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> str:
+        """Pull a file from the device to the local computer (`adb pull`)."""
+        res = self.run_raw(
+            ["pull", remote_path, local_path],
+            serial=serial,
+            timeout=timeout,
+            check=True,
+            cancel_event=cancel_event,
+        )
+        return (res.stdout or res.stderr or "拉取完成").strip()
+
+    def wireless_pair(self, host_port: str, pairing_code: str) -> str:
+        """Pair with an Android 11+ device via Wireless Debugging (`adb pair ip:port code`)."""
+        self.ensure_server()
+        res = self.run_raw(["pair", host_port.strip(), pairing_code.strip()], timeout=25)
+        out = (res.stdout or res.stderr or "").strip()
+        if res.returncode != 0 or "failed" in out.lower() or "error" in out.lower():
+            raise AdbError(out or "无线配对失败，请确认 IP、配对端口与 6 位配对码是否正确且与电脑在同一局域网。")
+        return out
+
+    def wireless_connect(self, host_port: str) -> str:
+        """Connect to a device over TCP/IP (`adb connect ip:port`)."""
+        self.ensure_server()
+        res = self.run_raw(["connect", host_port.strip()], timeout=20)
+        out = (res.stdout or res.stderr or "").strip()
+        if res.returncode != 0 or any(k in out.lower() for k in ("cannot", "failed", "unable", "refused")):
+            raise AdbError(out or "无线连接失败，请确认手机与电脑在同一 Wi-Fi 并检查 IP 与端口。")
+        return out
+
+    def wireless_disconnect(self, host_port: str = "") -> str:
+        args = ["disconnect", host_port.strip()] if host_port.strip() else ["disconnect"]
+        res = self.run_raw(args, timeout=10)
+        return (res.stdout or res.stderr or "").strip()
 
     def get_data_free_bytes(self, serial: str) -> tuple[int, int, int]:
         """Return (total_bytes, used_bytes, free_bytes) from `df -k /data`."""

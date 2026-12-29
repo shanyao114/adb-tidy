@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import sys
+import tempfile
+import threading
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from adb_tidy.core.adb import resolve_adb
+from adb_tidy.core.adb import AdbClient, ScanCancelledError, resolve_adb
 from adb_tidy.core.cleaner import build_cleanup_script, classify_important_storage_items
 from adb_tidy.core.formatting import format_bytes, format_standby_bucket
 from adb_tidy.core.models import (
@@ -24,16 +26,18 @@ from adb_tidy.core.process_manager import (
     export_report_markdown,
     remove_from_colon_list,
 )
-from adb_tidy.core.rules import is_core_protected, lookup_package
+from adb_tidy.core.rules import PACKAGE_KB, SAFE_APP_SUBDIR_RULES, is_core_protected, lookup_package
 from adb_tidy.core.scanner import (
     find_duplicate_candidates,
     find_extracted_zip_candidates,
+    find_orphaned_app_dirs,
     parse_cpu_time_seconds,
     parse_diskstats_text,
     parse_oneui_version,
     parse_uptime_days,
     select_older_versioned_zips,
 )
+from adb_tidy.core.storage_state import AppConfig, DeviceSnapshot, list_snapshots, save_snapshot
 
 
 class TestCoreParsersAndSafety(unittest.TestCase):
@@ -170,6 +174,96 @@ class TestCoreParsersAndSafety(unittest.TestCase):
         client.run_raw = lambda args, **kwargs: calls.append(list(args))  # type: ignore[method-assign]
         client.restart_server()
         self.assertEqual(calls, [["kill-server"], ["start-server"]])
+
+    def test_rules_json_loaded_cleanly(self) -> None:
+        self.assertGreaterEqual(len(PACKAGE_KB), 40)
+        self.assertGreaterEqual(len(SAFE_APP_SUBDIR_RULES), 10)
+        self.assertTrue(PACKAGE_KB["com.tencent.mm"].keep_recommended)
+
+    def test_orphan_dir_detection_and_cleanup_guard(self) -> None:
+        data_dirs = [
+            ("/storage/emulated/0/Android/data/com.tencent.mm", 500_000_000),
+            ("/storage/emulated/0/Android/data/com.old.uninstalled.game", 850_000_000),
+            ("/storage/emulated/0/Android/data/com.kept.otheruser", 100_000_000),
+            ("/storage/emulated/0/Android/data/.Trash", 5_000_000),
+        ]
+        obb_dirs = [
+            ("/storage/emulated/0/Android/obb/com.old.obbgame", 1_200_000_000),
+        ]
+        orphans = find_orphaned_app_dirs(
+            data_dirs,
+            obb_dirs,
+            installed_pkgs={"com.tencent.mm"},
+            known_pkgs={"com.tencent.mm", "com.kept.otheruser"},
+        )
+        orphan_pkgs = {pkg for _, pkg, _, _ in orphans}
+        self.assertEqual(orphan_pkgs, {"com.old.uninstalled.game", "com.old.obbgame"})
+
+        item = StorageItem(
+            "o1", "已卸载残留", "已卸载残留目录",
+            "/storage/emulated/0/Android/data/com.old.uninstalled.game",
+            850_000_000, RiskLevel.MODERATE, StorageActionKind.REMOVE_ORPHAN_DIR,
+            package_name="com.old.uninstalled.game",
+        )
+        script = build_cleanup_script([item])
+        self.assertIn("if pm path com.old.uninstalled.game", script)
+        self.assertIn("rm -rf /storage/emulated/0/Android/data/com.old.uninstalled.game", script)
+
+    def test_config_and_snapshot_persistence_and_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg_file = tmp_path / "config.json"
+            cfg = AppConfig(theme="light", large_file_min_mb=100, auto_hotplug=False, last_wireless_addr="192.168.1.9:5555")
+            cfg.save(cfg_file)
+            loaded = AppConfig.load(cfg_file)
+            self.assertEqual(loaded.theme, "light")
+            self.assertEqual(loaded.large_file_min_mb, 100)
+            self.assertFalse(loaded.auto_hotplug)
+            self.assertEqual(loaded.last_wireless_addr, "192.168.1.9:5555")
+
+            snap = DeviceSnapshot(
+                snapshot_id="20261230_073000",
+                serial="DEV01",
+                created_at="2026-12-30 07:30:00",
+                summary="test snapshot",
+                accessibility_services="com.a/.AccSvc",
+                accessibility_enabled="1",
+                notification_listeners="com.sec.android.app.launcher/.NL",
+                disabled_in_batch=["com.samsung.android.app.sreminder"],
+                doze_removed_in_batch=["com.sec.android.daemonapp"],
+            )
+            save_snapshot(snap, base_dir=tmp_path)
+            snaps = list_snapshots(serial="DEV01", base_dir=tmp_path)
+            self.assertEqual(len(snaps), 1)
+            self.assertEqual(snaps[0].disabled_in_batch, ["com.samsung.android.app.sreminder"])
+
+            # Verify rollback invokes pm enable, doze +, accessibility & notification restore
+            cmds: list[str] = []
+
+            class _MockAdb:
+                def shell(self, serial: str, command: str, timeout: int = 30) -> str:
+                    cmds.append(command)
+                    if command.startswith("pm list packages -d"):
+                        return ""
+                    if command.startswith("dumpsys deviceidle whitelist +"):
+                        return "Added: com.sec.android.daemonapp"
+                    return "Success"
+
+            mgr = ProcessManager(_MockAdb())  # type: ignore[arg-type]
+            summary = mgr.rollback_snapshot("DEV01", snaps[0])
+            self.assertEqual(summary.failed_count, 0)
+            joined = "\n".join(cmds)
+            self.assertIn("pm enable com.samsung.android.app.sreminder", joined)
+            self.assertIn("dumpsys deviceidle whitelist +com.sec.android.daemonapp", joined)
+            self.assertIn("enabled_accessibility_services com.a/.AccSvc", joined)
+            self.assertIn("cmd notification allow_listener com.sec.android.app.launcher/.NL", joined)
+
+    def test_cancel_event_aborts_adb_immediately(self) -> None:
+        client = AdbClient()
+        ev = threading.Event()
+        ev.set()
+        with self.assertRaises(ScanCancelledError):
+            client.run_raw(["devices"], cancel_event=ev)
 
     def test_important_storage_double_confirm_classification(self) -> None:
         safe_cache = StorageItem(

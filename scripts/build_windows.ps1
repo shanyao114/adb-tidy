@@ -31,21 +31,27 @@ if ($pyi.Trim() -ne "True") {
 }
 
 Write-Host "Building standalone Windows GUI with bundled ADB..."
+python scripts\generate_icons.py
 python -m PyInstaller `
     --noconfirm `
     --clean `
     --windowed `
     --noconsole `
+    --icon "src\adb_tidy\assets\icon.ico" `
     --name "ADB-Tidy" `
     --paths "src" `
     --add-binary "$VendorDir\adb.exe;vendor/platform-tools" `
     --add-binary "$VendorDir\AdbWinApi.dll;vendor/platform-tools" `
     --add-binary "$VendorDir\AdbWinUsbApi.dll;vendor/platform-tools" `
     --add-data "$VendorDir\NOTICE.txt;vendor/platform-tools" `
+    --add-data "src\adb_tidy\data\rules.json;adb_tidy/data" `
+    --add-data "src\adb_tidy\assets;adb_tidy/assets" `
     run.pyw
 
 $DistDir = Join-Path $RepoRoot "dist\ADB-Tidy"
 $ZipPath = Join-Path $RepoRoot "dist\ADB-Tidy-Windows-x64.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Compress-Archive -Path "$DistDir\*" -DestinationPath $ZipPath -CompressionLevel Optimal
-Write-Host "Portable release package built: $ZipPath"
+$hash = (Get-FileHash $ZipPath -Algorithm SHA256).Hash.ToLower()
+"$hash  ADB-Tidy-Windows-x64.zip" | Out-File -FilePath (Join-Path $RepoRoot "dist\SHA256SUMS.txt") -Encoding ascii
+Write-Host "Portable release package built: $ZipPath (SHA256: $hash)"

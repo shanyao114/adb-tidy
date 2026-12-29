@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -18,10 +20,13 @@ from PySide6.QtWidgets import (
 
 from ...core.models import DisabledPackageItem, ScanReport
 from ...core.process_manager import ProcessActionRequest
+from ...core.storage_state import DeviceSnapshot, get_snapshots_dir, list_snapshots
+from ..widgets import ConfirmExecutionDialog
 
 
 class RecoveryTab(QWidget):
-    restore_requested = Signal(list)   # list[ProcessActionRequest]
+    restore_requested = Signal(list)       # list[ProcessActionRequest]
+    rollback_requested = Signal(object)    # DeviceSnapshot
     export_report_requested = Signal()
 
     def __init__(self) -> None:
@@ -77,6 +82,25 @@ class RecoveryTab(QWidget):
         doze_row.addWidget(self.doze_pkg_input, 1)
         doze_row.addWidget(btn_add_doze)
         t_lay.addLayout(doze_row)
+
+        # Snapshot one-click rollback bar
+        snap_row = QHBoxLayout()
+        snap_lbl = QLabel("变更快照一键回滚：")
+        snap_lbl.setObjectName("Muted")
+        self.snapshot_combo = QComboBox()
+        self.snapshot_combo.setMinimumWidth(340)
+        self.btn_rollback = QPushButton("一键回滚该快照")
+        self.btn_rollback.setEnabled(False)
+        self.btn_rollback.clicked.connect(self._confirm_rollback)
+        btn_open_snap = QPushButton("打开快照目录")
+        btn_open_snap.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(get_snapshots_dir())))
+        )
+        snap_row.addWidget(snap_lbl)
+        snap_row.addWidget(self.snapshot_combo, 1)
+        snap_row.addWidget(self.btn_rollback)
+        snap_row.addWidget(btn_open_snap)
+        t_lay.addLayout(snap_row)
 
         splitter.addWidget(top)
 
@@ -137,6 +161,42 @@ class RecoveryTab(QWidget):
         self.disabled_table.setColumnWidth(0, 170)
         self.disabled_table.setColumnWidth(1, 270)
         self.disabled_table.setColumnWidth(3, 112)
+        self.refresh_snapshots(report.device.serial)
+
+    def refresh_snapshots(self, serial: str | None = None) -> None:
+        snaps = list_snapshots(serial=serial)
+        self.snapshot_combo.clear()
+        if not snaps:
+            self.snapshot_combo.addItem("暂无已保存的变更快照（执行进程/权限修改前会自动备份）", None)
+            self.btn_rollback.setEnabled(False)
+            return
+        for s in snaps:
+            self.snapshot_combo.addItem(s.summary, s)
+        self.btn_rollback.setEnabled(True)
+
+    def _confirm_rollback(self) -> None:
+        snap = self.snapshot_combo.currentData()
+        if not isinstance(snap, DeviceSnapshot):
+            return
+        lines = [
+            f"快照时间：{snap.created_at}",
+            f"目标设备：{snap.serial}",
+            f"将恢复冻结应用：{', '.join(snap.disabled_in_batch) or '无'}",
+            f"将恢复 Doze 白名单：{', '.join(snap.doze_removed_in_batch) or '无'}",
+            f"将恢复待机分组：{', '.join(snap.restricted_in_batch) or '无'}",
+            f"无障碍配置：{snap.accessibility_services or '空'}",
+            f"通知监听配置：{snap.notification_listeners or '空'}",
+        ]
+        dlg = ConfirmExecutionDialog(
+            self,
+            "确认一键回滚变更快照",
+            "即将按下方快照还原设备权限、白名单与冻结状态：",
+            lines,
+            danger=False,
+            confirm_label="立即回滚",
+        )
+        if dlg.exec():
+            self.rollback_requested.emit(snap)
 
     def _filter_disabled(self, query: str) -> None:
         q = query.strip().lower()

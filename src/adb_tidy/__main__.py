@@ -5,7 +5,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from . import __app_name__
-from .ui.main_window import MainWindow
+from .ui.main_window import MainWindow, resolve_app_icon
 
 
 def _hide_standalone_console_window() -> None:
@@ -33,6 +33,7 @@ def main() -> int:
     _hide_standalone_console_window()
     app = QApplication(sys.argv)
     app.setApplicationName(__app_name__)
+    app.setWindowIcon(resolve_app_icon())
     window = MainWindow()
     window.show()
     return app.exec()

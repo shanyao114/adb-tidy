@@ -1,0 +1,548 @@
+{
+  "schema_version": 1,
+  "core_protected_prefixes": [
+    "android",
+    "com.android.systemui",
+    "com.android.phone",
+    "com.android.settings",
+    "com.android.bluetooth",
+    "com.android.networkstack",
+    "com.android.se",
+    "com.android.shell",
+    "com.android.providers.",
+    "com.google.android.providers.",
+    "com.google.android.ext.services",
+    "com.google.android.gms",
+    "com.sec.android.app.launcher",
+    "com.oplus.launcher",
+    "com.miui.home",
+    "com.sec.imsservice",
+    "com.sec.sve",
+    "com.sec.android.sdhms",
+    "com.qualcomm.",
+    "com.qti.",
+    ".qti",
+    ".qms",
+    "com.samsung.android.honeyboard",
+    "com.samsung.android.providers.",
+    "com.samsung.android.sm_cn"
+  ],
+  "packages": {
+    "com.microsoft.appmanager": {
+      "label": "连接至 Windows (Link to Windows)",
+      "category": "跨端协同",
+      "risk": "high",
+      "hint": "常见后台高 CPU 消耗源；如不使用 Windows 手机连接功能，建议关闭通知监听并停用。",
+      "suggested_actions": ["revoke_nl", "disable"]
+    },
+    "com.samsung.android.app.sreminder": {
+      "label": "三星生活助手",
+      "category": "三星预装",
+      "risk": "high",
+      "hint": "国行三星常驻双进程组件，常驻 Doze 白名单；如不用智能生活卡片，建议移出白名单并冻结。",
+      "suggested_actions": ["doze_remove", "disable"]
+    },
+    "com.samsung.android.smartsuggestions": {
+      "label": "三星智能建议",
+      "category": "三星预装",
+      "risk": "high",
+      "hint": "高优先级常驻系统推荐服务，长期累计 CPU 较高；不用智能推荐小组件可直接冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.sec.android.easyMover": {
+      "label": "三星换机助手 (Smart Switch)",
+      "category": "三星工具",
+      "risk": "moderate",
+      "hint": "换机完成后常残留数百 MB 数据并保留在 Doze 白名单；平时不用建议移出白名单并清理/冻结。",
+      "suggested_actions": ["doze_remove", "clear_data", "disable"]
+    },
+    "com.samsung.android.carlink": {
+      "label": "三星车联 (CarLife/CarLink)",
+      "category": "三星预装",
+      "risk": "high",
+      "hint": "常占用无障碍服务通道；不连接车机时建议关闭无障碍权限。",
+      "suggested_actions": ["revoke_acc", "force_stop"]
+    },
+    "com.samsung.android.bixby.agent": {
+      "label": "Bixby 语音助手",
+      "category": "三星预装",
+      "risk": "moderate",
+      "hint": "常驻语音唤醒后台；不使用 Bixby 语音时可安全冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.sec.android.diagmonagent": {
+      "label": "三星诊断日志上报",
+      "category": "遥测上报",
+      "risk": "moderate",
+      "hint": "常驻系统诊断遥测进程；禁用后将于下次重启生效且不影响日常功能。",
+      "suggested_actions": ["disable"]
+    },
+    "com.sec.android.daemonapp": {
+      "label": "三星天气守护服务",
+      "category": "三星预装",
+      "risk": "moderate",
+      "hint": "默认位于 Doze 白名单并常驻内存；不用桌面实时天气组件可移出白名单。",
+      "suggested_actions": ["doze_remove", "force_stop"]
+    },
+    "com.samsung.android.smartmirroring": {
+      "label": "Smart View 无线投屏",
+      "category": "跨端协同",
+      "risk": "moderate",
+      "hint": "挂载通知监听权限；可仅撤销通知监听，不影响手动开启投屏。",
+      "suggested_actions": ["revoke_nl", "force_stop"]
+    },
+    "com.samsung.android.app.spage": {
+      "label": "三星负一屏 (Samsung Free)",
+      "category": "三星预装",
+      "risk": "moderate",
+      "hint": "桌面负一屏资讯聚合进程；不使用负一屏时可冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.sec.android.app.dexonpc": {
+      "label": "Samsung DeX for PC",
+      "category": "跨端协同",
+      "risk": "moderate",
+      "hint": "PC 端有线 DeX 协同组件；不用 DeX 连电脑时可冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.sec.android.app.shealth": {
+      "label": "三星健康 (Samsung Health)",
+      "category": "健康穿戴",
+      "risk": "moderate",
+      "hint": "挂载常驻前台计步/同步服务；如不使用三星健康或手表同步可收紧/停用。",
+      "suggested_actions": ["restrict", "force_stop"]
+    },
+    "com.samsung.wearable.watch6plugin": {
+      "label": "Galaxy Watch6 插件",
+      "category": "健康穿戴",
+      "risk": "moderate",
+      "hint": "手表连接核心插件；手表仍在连本机请保留，已换绑其他设备再停用。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.app.watchmanager": {
+      "label": "Galaxy Wearable",
+      "category": "健康穿戴",
+      "risk": "moderate",
+      "hint": "三星穿戴设备管理主程序；仍连接手表/耳机请保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.app.notes": {
+      "label": "三星笔记",
+      "category": "效率工具",
+      "risk": "safe",
+      "hint": "常用笔记应用，建议保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.service.aircommand": {
+      "label": "S Pen 浮窗指令",
+      "category": "系统特性",
+      "risk": "safe",
+      "hint": "S Pen 核心交互服务，使用手写笔请保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.soundassistant": {
+      "label": "Sound Assistant (Good Lock)",
+      "category": "系统增强",
+      "risk": "safe",
+      "hint": "音量细调/多音频控制模块，建议保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.multistar": {
+      "label": "MultiStar (Good Lock)",
+      "category": "系统增强",
+      "risk": "safe",
+      "hint": "多窗口增强模块，建议保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.spay": {
+      "label": "三星钱包 (Samsung Pay)",
+      "category": "支付出行",
+      "risk": "safe",
+      "hint": "NFC 门禁/交通卡/支付服务，使用刷卡功能请保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.sec.android.gallery3d": {
+      "label": "三星相册",
+      "category": "系统应用",
+      "risk": "safe",
+      "hint": "系统相册核心应用。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.samsung.android.sm_cn": {
+      "label": "三星智能管理器 (国行)",
+      "category": "系统核心",
+      "risk": "safe",
+      "hint": "国行电源与安全管理核心组件，建议保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.heytap.speechassist": {
+      "label": "小布语音助手 (Breeno)",
+      "category": "ColorOS 预装",
+      "risk": "high",
+      "hint": "常驻语音唤醒后台；不使用小布语音可冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.oppo.instant.local.service": {
+      "label": "快应用本地服务",
+      "category": "ColorOS 预装",
+      "risk": "high",
+      "hint": "快应用弹窗与广告跳转常见载体，可安全冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.heytap.pictorial": {
+      "label": "乐划锁屏",
+      "category": "ColorOS 预装",
+      "risk": "high",
+      "hint": "锁屏资讯推送组件；ColorOS 高版本可能保护系统冻结，建议至少移出 Doze 白名单并强停。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.heytap.browser": {
+      "label": "欢太浏览器",
+      "category": "ColorOS 预装",
+      "risk": "moderate",
+      "hint": "自带浏览器常驻白名单与推送；不用可移出白名单并限制后台。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.heytap.themestore": {
+      "label": "主题商店",
+      "category": "ColorOS 预装",
+      "risk": "moderate",
+      "hint": "常驻 Doze 白名单并推送活动；建议移出白名单并设为受限后台。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.nearme.gamecenter": {
+      "label": "游戏中心",
+      "category": "ColorOS 预装",
+      "risk": "moderate",
+      "hint": "常驻广告推送；建议移出 Doze 白名单并设为受限后台。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.heytap.market": {
+      "label": "软件商店",
+      "category": "ColorOS 预装",
+      "risk": "moderate",
+      "hint": "常驻后台更新检测；可移出 Doze 白名单。",
+      "suggested_actions": ["doze_remove", "force_stop"]
+    },
+    "com.heytap.vip": {
+      "label": "我的 OPPO / 一加会员",
+      "category": "ColorOS 预装",
+      "risk": "moderate",
+      "hint": "会员推送服务；建议移出 Doze 白名单。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.heytap.quicksearchbox": {
+      "label": "全局搜索",
+      "category": "ColorOS 预装",
+      "risk": "moderate",
+      "hint": "系统内置搜索服务，部分版本受保护。",
+      "suggested_actions": ["restrict"]
+    },
+    "com.miui.analytics": {
+      "label": "小米数据分析 (Analytics)",
+      "category": "遥测上报",
+      "risk": "high",
+      "hint": "MIUI/HyperOS 后台埋点与广告上报组件，可冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.miui.systemAdSolution": {
+      "label": "小米系统广告服务 (MSA)",
+      "category": "广告推送",
+      "risk": "high",
+      "hint": "系统级广告分发组件，冻结后可减少广告弹窗。",
+      "suggested_actions": ["disable"]
+    },
+    "com.miui.msa.global": {
+      "label": "MIUI System Ads (Global)",
+      "category": "广告推送",
+      "risk": "high",
+      "hint": "国际版系统广告分发服务，建议冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.miui.hybrid": {
+      "label": "小米快应用服务框架",
+      "category": "广告推送",
+      "risk": "moderate",
+      "hint": "快应用跳转载体，如不用快应用可冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.miui.daemon": {
+      "label": "MIUI Daemon 诊断守护",
+      "category": "遥测上报",
+      "risk": "moderate",
+      "hint": "后台性能日志采集守护进程，可按需冻结。",
+      "suggested_actions": ["disable"]
+    },
+    "com.tencent.mm": {
+      "label": "微信 (WeChat)",
+      "category": "即时通讯",
+      "risk": "safe",
+      "hint": "核心聊天应用，建议保留 Doze 白名单以免漏接消息；空间过大请在微信内清理。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.tencent.mobileqq": {
+      "label": "QQ",
+      "category": "即时通讯",
+      "risk": "safe",
+      "hint": "核心聊天应用，建议保留保活；外部日志/缓存可安全清理，内部大体积聊天记录请在 QQ 内清理。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.tencent.qqmusic": {
+      "label": "QQ 音乐",
+      "category": "影音娱乐",
+      "risk": "safe",
+      "hint": "DataTransport 在线缓存常膨胀至数 GB，清理不影响本地下载曲库。",
+      "suggested_actions": []
+    },
+    "tv.danmaku.bili": {
+      "label": "哔哩哔哩 (Bilibili)",
+      "category": "影音娱乐",
+      "risk": "safe",
+      "hint": "视频缓存可在安全清理项中清空。",
+      "suggested_actions": []
+    },
+    "tv.danmaku.bilibilihd": {
+      "label": "哔哩哔哩 HD",
+      "category": "影音娱乐",
+      "risk": "safe",
+      "hint": "平板版 B 站；download 目录为离线缓存视频。",
+      "suggested_actions": []
+    },
+    "com.eg.android.AlipayGphone": {
+      "label": "支付宝",
+      "category": "支付出行",
+      "risk": "moderate",
+      "hint": "后台常多进程驻留占用大量内存；平时可强停或设为受限后台，用时秒开。",
+      "suggested_actions": ["restrict", "force_stop"]
+    },
+    "com.taobao.taobao": {
+      "label": "淘宝",
+      "category": "电商购物",
+      "risk": "moderate",
+      "hint": "后台易常驻唤醒；如在 Doze 白名单建议移出并设为受限后台。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.jingdong.app.mall": {
+      "label": "京东",
+      "category": "电商购物",
+      "risk": "moderate",
+      "hint": "后台易常驻唤醒；建议移出 Doze 白名单并设为受限后台。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.xunmeng.pinduoduo": {
+      "label": "拼多多",
+      "category": "电商购物",
+      "risk": "moderate",
+      "hint": "建议设为受限后台防止保活。",
+      "suggested_actions": ["doze_remove", "restrict", "force_stop"]
+    },
+    "com.baidu.netdisk": {
+      "label": "百度网盘",
+      "category": "网盘工具",
+      "risk": "safe",
+      "hint": "cache/dynamic_plugin_temp 常积累旧插件压缩包，可安全清理。",
+      "suggested_actions": []
+    },
+    "com.baidu.netdisk.samsung": {
+      "label": "百度网盘 (三星定制版)",
+      "category": "网盘工具",
+      "risk": "safe",
+      "hint": "cache/dynamic_plugin_temp 常积累旧插件压缩包，可安全清理。",
+      "suggested_actions": []
+    },
+    "com.baidu.BaiduMap": {
+      "label": "百度地图",
+      "category": "导航出行",
+      "risk": "safe",
+      "hint": "地图导航应用。",
+      "suggested_actions": []
+    },
+    "com.baidu.map.location": {
+      "label": "百度网络定位组件",
+      "category": "系统定位",
+      "risk": "moderate",
+      "hint": "国行系统融合定位服务；如需国内精准网络定位请保留。",
+      "suggested_actions": []
+    },
+    "com.netease.uuremote": {
+      "label": "网易 UU 远程",
+      "category": "远程控制",
+      "risk": "moderate",
+      "hint": "无需把本机当被控端时，建议关闭其无障碍权限以减少系统开销。",
+      "suggested_actions": ["revoke_acc", "force_stop"]
+    },
+    "com.omarea.vtools": {
+      "label": "Scene 工具箱",
+      "category": "玩机工具",
+      "risk": "safe",
+      "hint": "若用于帧率/温控监控请保留；不用场景模式时可关无障碍。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "li.songe.gkd": {
+      "label": "GKD (开屏跳过)",
+      "category": "玩机工具",
+      "risk": "safe",
+      "hint": "规则化跳广告无障碍工具，按需保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "moe.shizuku.privileged.api": {
+      "label": "Shizuku",
+      "category": "玩机工具",
+      "risk": "safe",
+      "hint": "ADB 授权桥接服务，建议保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.natfrp.mux": {
+      "label": "SakuraFrp 内网穿透",
+      "category": "网络工具",
+      "risk": "moderate",
+      "hint": "挂载常驻前台隧道服务；若非刻意长期挂机使用，用完记得停止。",
+      "suggested_actions": ["force_stop"]
+    },
+    "com.google.android.wearable.app.cn": {
+      "label": "Wear OS 国行版",
+      "category": "健康穿戴",
+      "risk": "moderate",
+      "hint": "Wear OS 手表保活前台服务；手表仍在连本机请保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.google.android.syncadapters.calendar": {
+      "label": "Google 日历同步",
+      "category": "云同步",
+      "risk": "safe",
+      "hint": "Google 日历后台同步适配器。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    },
+    "com.xt.retouch": {
+      "label": "醒图",
+      "category": "修图摄影",
+      "risk": "safe",
+      "hint": "修图应用。",
+      "suggested_actions": []
+    },
+    "com.xt.retouchoversea": {
+      "label": "醒图海外版 (Hypic)",
+      "category": "修图摄影",
+      "risk": "safe",
+      "hint": "海外版醒图。",
+      "suggested_actions": []
+    },
+    "io.local.bypasscharging": {
+      "label": "旁路充电独立开关",
+      "category": "玩机工具",
+      "risk": "safe",
+      "hint": "三星旁路充电快捷工具，建议保留。",
+      "suggested_actions": [],
+      "keep_recommended": true
+    }
+  },
+  "safe_app_subdirs": [
+    {
+      "package": "com.tencent.qqmusic",
+      "rel_path": "files/DataTransport",
+      "title": "QQ 音乐在线边听边存缓存 (DataTransport)",
+      "category": "App 日志与播放缓存",
+      "description": "在线播放加密缓存，清理不影响 Music/qqmusic/song 本地已下载无损曲库。"
+    },
+    {
+      "package": "com.tencent.qqmusic",
+      "rel_path": "files/qqmusic/xlog",
+      "title": "QQ 音乐运行日志 (xlog)",
+      "category": "App 日志与播放缓存",
+      "description": "纯调试日志文件，可安全清空。"
+    },
+    {
+      "package": "com.tencent.qqmusic",
+      "rel_path": "files/tbslog",
+      "title": "QQ 音乐内核日志 (tbslog)",
+      "category": "App 日志与播放缓存",
+      "description": "纯调试日志文件，可安全清空。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "files/tencent/msflogs",
+      "title": "QQ MSF 运行日志 (msflogs)",
+      "category": "App 日志与播放缓存",
+      "description": "纯网络调试日志，可安全清空，不影响任何聊天记录。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "Tencent/MobileQQ/diskcache",
+      "title": "QQ 磁盘临时缓存 (diskcache)",
+      "category": "App 日志与播放缓存",
+      "description": "图片/动态临时磁盘缓存，会自动重建，不影响聊天记录与已收文件。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "Tencent/MobileQQ/thumb",
+      "title": "QQ 缩略图缓存 (thumb)",
+      "category": "App 日志与播放缓存",
+      "description": "聊天图片缩略图缓存，浏览时可自动重新生成。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "Tencent/MobileQQ/head",
+      "title": "QQ 头像缓存 (head)",
+      "category": "App 日志与播放缓存",
+      "description": "好友/群头像缓存，联网自动重新加载。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "files/luggage/CodeCache",
+      "title": "QQ 小程序代码缓存 (CodeCache)",
+      "category": "App 日志与播放缓存",
+      "description": "小程序脚本编译缓存，可安全清空。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "files/luggage/videocache",
+      "title": "QQ 小程序视频缓存 (videocache)",
+      "category": "App 日志与播放缓存",
+      "description": "小程序临时视频缓存，可安全清空。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "files/vas_ad",
+      "title": "QQ 广告素材缓存 (vas_ad)",
+      "category": "App 日志与播放缓存",
+      "description": "开屏/装扮广告缓存，可安全清空。"
+    },
+    {
+      "package": "com.tencent.mobileqq",
+      "rel_path": "files/check_unused_code",
+      "title": "QQ 冗余代码检测缓存",
+      "category": "App 日志与播放缓存",
+      "description": "开发期诊断残留文件，可安全清空。"
+    },
+    {
+      "package": "com.tencent.mm",
+      "rel_path": "MicroMsg/mapsdk",
+      "title": "微信地图组件缓存 (mapsdk)",
+      "category": "App 日志与播放缓存",
+      "description": "定位地图瓦片缓存，打开定位时自动重建，不影响聊天记录。"
+    },
+    {
+      "package": "com.tencent.mm",
+      "rel_path": "MicroMsg/hbstoryvideo",
+      "title": "微信红包封面视频缓存",
+      "category": "App 日志与播放缓存",
+      "description": "临时广告/红包动画缓存，可安全清空。"
+    }
+  ]
+}

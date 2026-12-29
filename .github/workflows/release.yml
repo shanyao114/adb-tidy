@@ -30,13 +30,15 @@ jobs:
       - name: Fetch official Google Android Platform-Tools
         run: python scripts/fetch_adb.py
 
-      - name: Build standalone Windows bundle with bundled ADB
+      - name: Build standalone Windows bundle with bundled ADB and SHA256
         shell: pwsh
         run: .\scripts\build_windows.ps1 -SkipDownload
 
-      - name: Upload Release Asset
+      - name: Upload Release Assets
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/ADB-Tidy-Windows-x64.zip
+          files: |
+            dist/ADB-Tidy-Windows-x64.zip
+            dist/SHA256SUMS.txt
           generate_release_notes: true

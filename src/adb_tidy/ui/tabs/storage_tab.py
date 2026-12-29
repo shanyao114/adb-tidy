@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import posixpath
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -18,13 +20,14 @@ from PySide6.QtWidgets import (
 
 from ...core.cleaner import classify_important_storage_items
 from ...core.formatting import format_bytes
-from ...core.models import RiskLevel, ScanReport, StorageItem
-from ..widgets import ConfirmExecutionDialog, DoubleConfirmDialog, RiskBadge
+from ...core.models import RiskLevel, ScanReport, StorageActionKind, StorageItem
+from ..widgets import ConfirmExecutionDialog, DoubleConfirmDialog, NumericTableWidgetItem, RiskBadge
 
 
 class StorageTab(QWidget):
     cleanup_requested = Signal(list)         # list[StorageItem]
     open_app_info_requested = Signal(str)    # package_name
+    backup_file_requested = Signal(str, str) # (remote_path, default_filename)
 
     def __init__(self) -> None:
         super().__init__()
@@ -80,6 +83,10 @@ class StorageTab(QWidget):
 
         self.safe_table = self._make_table(["勾选", "分级", "分类", "清理项目", "大小", "说明 / 目标路径"])
         self.safe_table.itemChanged.connect(self._update_safe_summary)
+        self.safe_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.safe_table.customContextMenuRequested.connect(
+            lambda pos: self._show_item_menu(self.safe_table, pos, is_large=False)
+        )
         s_lay.addWidget(self.safe_table, 1)
         self.tabs.addTab(safe_page, "🟢 安全清理与缓存 (0)")
 
@@ -95,6 +102,8 @@ class StorageTab(QWidget):
         a_lay.addWidget(self.diskstats_note)
 
         self.app_table = self._make_table(["应用名称", "包名", "总占用", "APK", "内部数据", "缓存", "备注 / 操作"])
+        self.app_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.app_table.customContextMenuRequested.connect(self._show_app_menu)
         a_lay.addWidget(self.app_table, 1)
         self.tabs.addTab(app_page, "🟡 应用占用排行 (0)")
 
@@ -126,8 +135,12 @@ class StorageTab(QWidget):
 
         self.large_table = self._make_table(["勾选", "所在目录", "文件名", "大小", "完整路径"])
         self.large_table.itemChanged.connect(self._update_large_summary)
+        self.large_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.large_table.customContextMenuRequested.connect(
+            lambda pos: self._show_item_menu(self.large_table, pos, is_large=True)
+        )
         l_lay.addWidget(self.large_table, 1)
-        self.tabs.addTab(large_page, "🟠 大文件浏览 >50MB (0)")
+        self.tabs.addTab(large_page, "🟠 大文件浏览 (0)")
 
     def _make_table(self, headers: list[str]) -> QTableWidget:
         tbl = QTableWidget(0, len(headers))
@@ -141,18 +154,19 @@ class StorageTab(QWidget):
         hdr.setStretchLastSection(True)
         return tbl
 
-    def set_report(self, report: ScanReport) -> None:
+    def set_report(self, report: ScanReport, large_min_mb: int = 50) -> None:
         self._safe_items = list(report.safe_items)
         self._large_items = list(report.large_items)
 
-        # Populate safe table
+        # Populate safe table (disable sorting while filling so cell widgets stay bound)
+        self.safe_table.setSortingEnabled(False)
         self.safe_table.blockSignals(True)
         self.safe_table.setRowCount(len(self._safe_items))
         for row, it in enumerate(self._safe_items):
             chk = QTableWidgetItem()
             chk.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             chk.setCheckState(Qt.CheckState.Checked if it.recommended else Qt.CheckState.Unchecked)
-            chk.setData(Qt.ItemDataRole.UserRole, row)
+            chk.setData(Qt.ItemDataRole.UserRole, it)
             self.safe_table.setItem(row, 0, chk)
 
             badge_wrap = QWidget()
@@ -164,7 +178,7 @@ class StorageTab(QWidget):
             self.safe_table.setItem(row, 2, QTableWidgetItem(it.category))
             self.safe_table.setItem(row, 3, QTableWidgetItem(it.title))
 
-            sz_item = QTableWidgetItem(format_bytes(it.size_bytes))
+            sz_item = NumericTableWidgetItem(format_bytes(it.size_bytes), it.size_bytes)
             sz_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.safe_table.setItem(row, 4, sz_item)
 
@@ -180,22 +194,24 @@ class StorageTab(QWidget):
         self.safe_table.setColumnWidth(3, 250)
         self.safe_table.setColumnWidth(4, 96)
         self.safe_table.blockSignals(False)
+        self.safe_table.setSortingEnabled(True)
         self.tabs.setTabText(0, f"🟢 安全清理与缓存 ({len(self._safe_items)})")
         self._update_safe_summary()
 
-        # Populate app disk usage table
+        # Populate app disk usage table (sortable by true bytes!)
         top_apps = [a for a in report.app_usages if a.total_bytes >= 20 * 1024 * 1024][:80]
         mtime_note = f"diskstats 统计时间：{report.device.diskstats_mtime}" if report.device.diskstats_mtime else ""
         stale_note = f" · 已过滤 {len(report.stale_apps)} 个已卸载残留包" if report.stale_apps else ""
         self.diskstats_note.setText(
-            f"已安装应用空间排行（>=20 MB，{mtime_note}{stale_note}）。内部聊天记录等请点右侧按钮在手机系统详情或 App 内清理。"
+            f"已安装应用空间排行（>=20 MB，{mtime_note}{stale_note}）。点击表头可按真实大小排序，右键或点按钮可打开手机应用详情。"
         )
+        self.app_table.setSortingEnabled(False)
         self.app_table.setRowCount(len(top_apps))
         for row, app in enumerate(top_apps):
             self.app_table.setItem(row, 0, QTableWidgetItem(app.label))
             self.app_table.setItem(row, 1, QTableWidgetItem(app.package_name))
             for col, val in enumerate((app.total_bytes, app.apk_bytes, app.data_bytes, app.cache_bytes), start=2):
-                cell = QTableWidgetItem(format_bytes(val))
+                cell = NumericTableWidgetItem(format_bytes(val), val)
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.app_table.setItem(row, col, cell)
 
@@ -218,20 +234,22 @@ class StorageTab(QWidget):
         self.app_table.setColumnWidth(1, 220)
         for col in (2, 3, 4, 5):
             self.app_table.setColumnWidth(col, 92)
+        self.app_table.setSortingEnabled(True)
         self.tabs.setTabText(1, f"🟡 应用占用排行 ({len(top_apps)})")
 
-        # Populate large files table (NEVER pre-checked!)
+        # Populate large files table (NEVER pre-checked! Right-click supports adb pull backup!)
+        self.large_table.setSortingEnabled(False)
         self.large_table.blockSignals(True)
         self.large_table.setRowCount(len(self._large_items))
         for row, it in enumerate(self._large_items):
             chk = QTableWidgetItem()
             chk.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             chk.setCheckState(Qt.CheckState.Unchecked)
-            chk.setData(Qt.ItemDataRole.UserRole, row)
+            chk.setData(Qt.ItemDataRole.UserRole, it)
             self.large_table.setItem(row, 0, chk)
             self.large_table.setItem(row, 1, QTableWidgetItem(it.category))
             self.large_table.setItem(row, 2, QTableWidgetItem(it.title))
-            sz_item = QTableWidgetItem(format_bytes(it.size_bytes))
+            sz_item = NumericTableWidgetItem(format_bytes(it.size_bytes), it.size_bytes)
             sz_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.large_table.setItem(row, 3, sz_item)
             p_item = QTableWidgetItem(it.path)
@@ -244,7 +262,8 @@ class StorageTab(QWidget):
         self.large_table.setColumnWidth(2, 260)
         self.large_table.setColumnWidth(3, 96)
         self.large_table.blockSignals(False)
-        self.tabs.setTabText(2, f"🟠 大文件浏览 >50MB ({len(self._large_items)})")
+        self.large_table.setSortingEnabled(True)
+        self.tabs.setTabText(2, f"🟠 大文件浏览 >{large_min_mb}MB ({len(self._large_items)})")
         self._update_large_summary()
 
     def _apply_filter(self, query: str) -> None:
@@ -264,10 +283,12 @@ class StorageTab(QWidget):
 
     def _select_recommended(self) -> None:
         self.safe_table.blockSignals(True)
-        for r, it in enumerate(self._safe_items):
+        for r in range(self.safe_table.rowCount()):
             cell = self.safe_table.item(r, 0)
             if cell:
-                cell.setCheckState(Qt.CheckState.Checked if it.recommended else Qt.CheckState.Unchecked)
+                it: StorageItem | None = cell.data(Qt.ItemDataRole.UserRole)
+                if it is not None:
+                    cell.setCheckState(Qt.CheckState.Checked if it.recommended else Qt.CheckState.Unchecked)
         self.safe_table.blockSignals(False)
         self._update_safe_summary()
 
@@ -285,7 +306,9 @@ class StorageTab(QWidget):
         for r in range(self.safe_table.rowCount()):
             cell = self.safe_table.item(r, 0)
             if cell and cell.checkState() == Qt.CheckState.Checked:
-                selected.append(self._safe_items[r])
+                it = cell.data(Qt.ItemDataRole.UserRole)
+                if isinstance(it, StorageItem):
+                    selected.append(it)
         return selected
 
     def _selected_large_items(self) -> list[StorageItem]:
@@ -293,8 +316,53 @@ class StorageTab(QWidget):
         for r in range(self.large_table.rowCount()):
             cell = self.large_table.item(r, 0)
             if cell and cell.checkState() == Qt.CheckState.Checked:
-                selected.append(self._large_items[r])
+                it = cell.data(Qt.ItemDataRole.UserRole)
+                if isinstance(it, StorageItem):
+                    selected.append(it)
         return selected
+
+    def _show_item_menu(self, tbl: QTableWidget, pos, is_large: bool) -> None:
+        row = tbl.rowAt(pos.y())
+        if row < 0:
+            return
+        cell = tbl.item(row, 0)
+        it = cell.data(Qt.ItemDataRole.UserRole) if cell else None
+        if not isinstance(it, StorageItem):
+            return
+        menu = QMenu(self)
+        is_single_file = is_large or it.action in (
+            StorageActionKind.DELETE_FILE,
+            StorageActionKind.DELETE_DUP_FILE,
+            StorageActionKind.DELETE_EXTRACTED_ZIP,
+        )
+        if is_single_file and it.path.startswith("/"):
+            act_pull = menu.addAction("💾 先备份到电脑 (adb pull)")
+            act_pull.triggered.connect(
+                lambda: self.backup_file_requested.emit(it.path, posixpath.basename(it.path))
+            )
+        if it.path:
+            act_copy = menu.addAction("📋 复制设备路径")
+            act_copy.triggered.connect(lambda: QApplication.clipboard().setText(it.path))
+        if it.package_name:
+            act_pkg = menu.addAction("📱 在手机上打开应用详情")
+            act_pkg.triggered.connect(lambda: self.open_app_info_requested.emit(it.package_name))
+        if menu.actions():
+            menu.exec(tbl.viewport().mapToGlobal(pos))
+
+    def _show_app_menu(self, pos) -> None:
+        row = self.app_table.rowAt(pos.y())
+        if row < 0:
+            return
+        pkg_item = self.app_table.item(row, 1)
+        if not pkg_item:
+            return
+        pkg = pkg_item.text().strip()
+        menu = QMenu(self)
+        act_open = menu.addAction("📱 在手机上打开应用详情")
+        act_open.triggered.connect(lambda: self.open_app_info_requested.emit(pkg))
+        act_copy = menu.addAction("📋 复制包名")
+        act_copy.triggered.connect(lambda: QApplication.clipboard().setText(pkg))
+        menu.exec(self.app_table.viewport().mapToGlobal(pos))
 
     def _update_safe_summary(self) -> None:
         sel = self._selected_safe_items()

@@ -6,9 +6,10 @@ import os
 import posixpath
 import re
 import shlex
+import threading
 from typing import Callable, Optional
 
-from .adb import AdbClient
+from .adb import AdbClient, ScanCancelledError
 from .models import (
     AppDiskUsage,
     DeviceInfo,
@@ -53,6 +54,12 @@ du -sk /storage/emulated/0/* /storage/emulated/0/.[!.]* 2>/dev/null | sort -nr
 
 echo "===ANDROID_DATA_CACHES==="
 du -sk /storage/emulated/0/Android/data/*/cache 2>/dev/null | sort -nr | head -n 60
+
+echo "===ANDROID_DATA_ALL==="
+du -sk /storage/emulated/0/Android/data/* 2>/dev/null | sort -nr | head -n 120
+
+echo "===ANDROID_OBB_ALL==="
+du -sk /storage/emulated/0/Android/obb/* 2>/dev/null | sort -nr | head -n 60
 
 echo "===CURATED_APP_SUBDIRS==="
 for rel in \
@@ -100,10 +107,13 @@ echo "===INSTALLERS_ARCHIVES==="
 find /storage/emulated/0 -maxdepth 5 -type f -size +5M \( -iname '*.apk' -o -iname '*.apks' -o -iname '*.apkm' -o -iname '*.xapk' -o -iname '*.zip' -o -iname '*.rar' -o -iname '*.7z' -o -iname '*.exe' \) -exec du -k {} + 2>/dev/null | sort -nr | head -n 80
 
 echo "===LARGE_FILES==="
-find /storage/emulated/0 -type f -size +50M -exec du -k {} + 2>/dev/null | sort -nr | head -n 80
+find /storage/emulated/0 -type f -size +__LARGE_MIN_MB__M -exec du -k {} + 2>/dev/null | sort -nr | head -n 80
 
 echo "===PKGS_ALL==="
 pm list packages 2>/dev/null
+
+echo "===PKGS_KNOWN_ALL==="
+pm list packages -u 2>/dev/null
 
 echo "===PKGS_3RD==="
 pm list packages -3 2>/dev/null
@@ -334,6 +344,32 @@ def select_older_versioned_zips(zip_entries: list[tuple[str, int]]) -> tuple[Opt
     return newest_path, older
 
 
+def find_orphaned_app_dirs(
+    data_dirs: list[tuple[str, int]],
+    obb_dirs: list[tuple[str, int]],
+    installed_pkgs: set[str],
+    known_pkgs: set[str],
+    min_bytes: int = 2 * 1024 * 1024,
+) -> list[tuple[str, str, int, str]]:
+    """Detect residual Android/data or Android/obb folders belonging to already-uninstalled apps."""
+    if not installed_pkgs:
+        return []
+    known = installed_pkgs | known_pkgs
+    pkg_re = re.compile(r"^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$")
+    orphans: list[tuple[str, str, int, str]] = []
+    for entries, kind in ((data_dirs, "Android/data"), (obb_dirs, "Android/obb")):
+        for path, size_b in entries:
+            if size_b < min_bytes:
+                continue
+            base = posixpath.basename(path.rstrip("/"))
+            if not pkg_re.match(base):
+                continue
+            if base not in known:
+                orphans.append((path, base, size_b, kind))
+    orphans.sort(key=lambda x: -x[2])
+    return orphans
+
+
 class DeviceScanner:
     """100% read-only comprehensive Android storage & background process scanner."""
 
@@ -344,26 +380,38 @@ class DeviceScanner:
         self,
         serial: str,
         progress_cb: Optional[Callable[[int, str], None]] = None,
+        cancel_event: Optional[threading.Event] = None,
+        large_file_min_mb: int = 50,
     ) -> ScanReport:
         def emit(pct: int, msg: str) -> None:
+            if cancel_event and cancel_event.is_set():
+                raise ScanCancelledError("扫描已由用户取消")
             if progress_cb:
                 progress_cb(pct, msg)
 
+        min_mb = max(10, int(large_file_min_mb))
+        stage1_script = STAGE1_SCRIPT.replace("__LARGE_MIN_MB__", str(min_mb))
+
         emit(5, "正在连接设备并采集基础信息与外部存储目录...")
-        stage1_out = self.adb.run_shell_script(serial, STAGE1_SCRIPT, timeout=120)
+        stage1_out = self.adb.run_shell_script(serial, stage1_script, timeout=120, cancel_event=cancel_event)
         s1 = parse_sections(stage1_out)
 
         emit(35, "正在读取应用空间统计 (dumpsys diskstats)...")
-        diskstats_raw = self.adb.shell(serial, "dumpsys diskstats 2>/dev/null", timeout=35)
+        diskstats_raw = self.adb.shell(serial, "dumpsys diskstats 2>/dev/null", timeout=35, cancel_event=cancel_event)
 
         emit(50, "正在扫描运行内存、后台进程、CPU 累计耗时与权限配置...")
-        stage2_out = self.adb.run_shell_script(serial, STAGE2_PROCS_SCRIPT, timeout=60)
+        stage2_out = self.adb.run_shell_script(serial, STAGE2_PROCS_SCRIPT, timeout=60, cancel_event=cancel_event)
         s2 = parse_sections(stage2_out)
 
         device = self._parse_device_info(serial, s1, s2)
         installed_pkgs = {
             l.strip()[len("package:") :].strip()
             for l in s1.get("===PKGS_ALL===", [])
+            if l.strip().startswith("package:")
+        }
+        known_pkgs = {
+            l.strip()[len("package:") :].strip()
+            for l in s1.get("===PKGS_KNOWN_ALL===", [])
             if l.strip().startswith("package:")
         }
         third_party_pkgs = {
@@ -386,9 +434,9 @@ class DeviceScanner:
         device.stale_diskstats_count = len(stale_apps)
 
         # Build storage items + verify MD5 duplicates & extracted zips on device
-        emit(72, "正在执行 MD5 重复文件校验与已解压包核对...")
+        emit(72, "正在执行 MD5 重复文件校验、孤儿残留比对与已解压包核对...")
         safe_items, large_items, top_dirs = self._build_storage_items(
-            serial, s1, installed_pkgs, total_diskstats_cache
+            serial, s1, installed_pkgs, known_pkgs, total_diskstats_cache, cancel_event, min_mb
         )
 
         # Parse process & permission audit + query standby buckets for key flagged apps
@@ -399,7 +447,7 @@ class DeviceScanner:
             acc_svcs,
             notif_listeners,
             wakelocks,
-        ) = self._build_process_audit(serial, s2, device.uptime_days)
+        ) = self._build_process_audit(serial, s2, device.uptime_days, cancel_event)
 
         disabled_items = [
             DisabledPackageItem(
@@ -529,7 +577,10 @@ class DeviceScanner:
         serial: str,
         s1: dict[str, list[str]],
         installed_pkgs: set[str],
+        known_pkgs: set[str],
         total_diskstats_cache: int,
+        cancel_event: Optional[threading.Event] = None,
+        large_file_min_mb: int = 50,
     ) -> tuple[list[StorageItem], list[StorageItem], list[tuple[str, int]]]:
         safe_items: list[StorageItem] = []
         large_items: list[StorageItem] = []
@@ -670,7 +721,9 @@ class DeviceScanner:
                     f'cnt=$(ls -A {shlex.quote(ed)} 2>/dev/null | wc -l); echo "$cnt|{ed}"'
                 )
 
-            v_out = self.adb.run_shell_script(serial, "\n".join(verify_lines) + "\n", timeout=60)
+            v_out = self.adb.run_shell_script(
+                serial, "\n".join(verify_lines) + "\n", timeout=60, cancel_event=cancel_event
+            )
             vs = parse_sections(v_out)
 
             md5_map: dict[str, str] = {}
@@ -744,8 +797,27 @@ class DeviceScanner:
                     )
                 )
 
-        # 8. Large personal files (> 50 MB, outside Android/data — NEVER pre-checked!)
-        for path, size_b in parse_du_lines(s1.get("===LARGE_FILES===", []), min_kb=50 * 1024):
+        # 7b. Orphaned residual directories of already-uninstalled apps (Android/data & Android/obb)
+        data_all = parse_du_lines(s1.get("===ANDROID_DATA_ALL===", []), min_kb=2048)
+        obb_all = parse_du_lines(s1.get("===ANDROID_OBB_ALL===", []), min_kb=2048)
+        for o_path, o_pkg, o_size, o_kind in find_orphaned_app_dirs(data_all, obb_all, installed_pkgs, known_pkgs):
+            safe_items.append(
+                StorageItem(
+                    id=f"orphan:{o_path}",
+                    title=f"已卸载应用残留 ({o_pkg})",
+                    category="已卸载残留目录",
+                    path=o_path,
+                    size_bytes=o_size,
+                    risk=RiskLevel.MODERATE,
+                    action=StorageActionKind.REMOVE_ORPHAN_DIR,
+                    description=f"该包名当前未安装在设备中，{o_kind} 下遗留了孤儿数据目录（删除前将再次校验 pm path 确认未安装）。",
+                    recommended=False,
+                    package_name=o_pkg,
+                )
+            )
+
+        # 8. Large personal files (> threshold MB, outside Android/data — NEVER pre-checked!)
+        for path, size_b in parse_du_lines(s1.get("===LARGE_FILES===", []), min_kb=large_file_min_mb * 1024):
             if "/Android/data/" in path or path in already_listed:
                 continue
             parent = posixpath.basename(posixpath.dirname(path))
@@ -772,6 +844,7 @@ class DeviceScanner:
         serial: str,
         s2: dict[str, list[str]],
         uptime_days: float,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[list[ProcessAuditItem], list[str], list[str], list[str], list[str]]:
         # Parse Doze user whitelist
         doze_wl: list[str] = []
@@ -903,7 +976,9 @@ class DeviceScanner:
             b_lines = ["#!/system/bin/sh"]
             for p in query_pkgs:
                 b_lines.append(f'echo "{p}=$(am get-standby-bucket {shlex.quote(p)} 2>/dev/null)"')
-            b_out = self.adb.run_shell_script(serial, "\n".join(b_lines) + "\n", timeout=25)
+            b_out = self.adb.run_shell_script(
+                serial, "\n".join(b_lines) + "\n", timeout=25, cancel_event=cancel_event
+            )
             for l in b_out.splitlines():
                 if "=" in l:
                     k, v = l.split("=", 1)

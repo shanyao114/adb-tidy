@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -12,11 +13,32 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSpinBox,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from ..core.models import RiskLevel
+from ..core.storage_state import AppConfig
+
+
+SORT_ROLE = Qt.ItemDataRole.UserRole + 10
+
+
+class NumericTableWidgetItem(QTableWidgetItem):
+    """Table item that sorts by true numeric key (bytes, KB, CPU seconds) instead of text."""
+
+    def __init__(self, display_text: str, sort_value: float | int) -> None:
+        super().__init__(display_text)
+        self.setData(SORT_ROLE, float(sort_value))
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        a = self.data(SORT_ROLE)
+        b = other.data(SORT_ROLE) if isinstance(other, QTableWidgetItem) else None
+        if a is not None and b is not None:
+            return float(a) < float(b)
+        return super().__lt__(other)
 
 
 RISK_DISPLAY = {
@@ -334,3 +356,122 @@ class ConnectionGuideDialog(QDialog):
     def _on_refresh(self) -> None:
         self.refresh_requested.emit()
         self.accept()
+
+
+class WirelessConnectDialog(QDialog):
+    """Wireless ADB pairing (Android 11+) and TCP/IP connection dialog."""
+
+    def __init__(self, parent: QWidget | None = None, last_addr: str = "") -> None:
+        super().__init__(parent)
+        self.setWindowTitle("无线调试连接 (Wireless ADB) — ADB Tidy")
+        self.setMinimumWidth(520)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 18)
+        lay.setSpacing(12)
+
+        hdr = QLabel("📶 无线调试连接（无需数据线 · Android 11+）")
+        hdr.setObjectName("PageTitle")
+        lay.addWidget(hdr)
+
+        guide = QLabel(
+            "使用步骤（确保手机与电脑连在同一 Wi-Fi）：\n"
+            "1. 打开手机「开发者选项 → 无线调试」。\n"
+            "2. 首次连接请点手机上的「使用配对码配对设备」，填写下方配对地址与 6 位配对码。\n"
+            "3. 已配对过的设备只需填写「连接地址 (IP:端口)」即可直连。"
+        )
+        guide.setWordWrap(True)
+        guide.setObjectName("Muted")
+        lay.addWidget(guide)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.connect_input = QLineEdit(last_addr)
+        self.connect_input.setPlaceholderText("必填：例如 192.168.1.88:37421（无线调试主界面的 IP 与端口）")
+        form.addRow("连接地址 (IP:端口)：", self.connect_input)
+
+        self.pair_addr_input = QLineEdit()
+        self.pair_addr_input.setPlaceholderText("首次配对可选：例如 192.168.1.88:41295")
+        form.addRow("配对地址 (可选)：", self.pair_addr_input)
+
+        self.pair_code_input = QLineEdit()
+        self.pair_code_input.setPlaceholderText("首次配对可选：6 位 WLAN 配对码")
+        form.addRow("6 位配对码 (可选)：", self.pair_code_input)
+        lay.addLayout(form)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        btn_cancel = QPushButton("取消")
+        btn_cancel.clicked.connect(self.reject)
+        btn_ok = QPushButton("开始无线连接")
+        btn_ok.setObjectName("PrimaryButton")
+        btn_ok.clicked.connect(self.accept)
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_ok)
+        lay.addLayout(btn_row)
+
+    def values(self) -> tuple[str, str, str]:
+        return (
+            self.connect_input.text().strip(),
+            self.pair_addr_input.text().strip(),
+            self.pair_code_input.text().strip(),
+        )
+
+
+class SettingsDialog(QDialog):
+    """Persistent user preferences & custom rules management."""
+
+    def __init__(self, parent: QWidget | None, config: AppConfig, user_rules_path: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("偏好设置与规则管理 — ADB Tidy")
+        self.setMinimumWidth(520)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 18)
+        lay.setSpacing(14)
+
+        hdr = QLabel("⚙️ 偏好设置")
+        hdr.setObjectName("PageTitle")
+        lay.addWidget(hdr)
+
+        form = QFormLayout()
+        form.setSpacing(12)
+
+        self.min_mb_spin = QSpinBox()
+        self.min_mb_spin.setRange(10, 2048)
+        self.min_mb_spin.setSingleStep(10)
+        self.min_mb_spin.setSuffix(" MB")
+        self.min_mb_spin.setValue(config.large_file_min_mb)
+        form.addRow("大文件扫描阈值：", self.min_mb_spin)
+
+        self.hotplug_chk = QCheckBox("开启 USB 设备热插拔自动检测（空闲时每 3 秒静默检测）")
+        self.hotplug_chk.setChecked(config.auto_hotplug)
+        form.addRow("热插拔监听：", self.hotplug_chk)
+
+        rules_lbl = QLabel(user_rules_path)
+        rules_lbl.setObjectName("Muted")
+        rules_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        rules_lbl.setWordWrap(True)
+        form.addRow("自定义规则路径：", rules_lbl)
+        lay.addLayout(form)
+
+        tip = QLabel("提示：你可在上方路径创建 user_rules.json 覆盖或新增包名规则，详见仓库内 CONTRIBUTING.md。")
+        tip.setObjectName("Muted")
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        btn_cancel = QPushButton("取消")
+        btn_cancel.clicked.connect(self.reject)
+        btn_save = QPushButton("保存设置")
+        btn_save.setObjectName("PrimaryButton")
+        btn_save.clicked.connect(self.accept)
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_save)
+        lay.addLayout(btn_row)
+
+    def apply_to(self, config: AppConfig) -> None:
+        config.large_file_min_mb = self.min_mb_spin.value()
+        config.auto_hotplug = self.hotplug_chk.isChecked()
