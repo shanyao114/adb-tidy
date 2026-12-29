@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -202,3 +203,134 @@ class DoubleConfirmDialog(QDialog):
         token = self.token_input.text().strip().upper()
         unlocked = self.ack_checkbox.isChecked() and token in self.VALID_TOKENS
         self.ok_btn.setEnabled(unlocked)
+
+
+class ConnectionGuideDialog(QDialog):
+    """Structured USB / ADB connection troubleshooting dialog with one-click ADB server restart."""
+
+    restart_adb_requested = Signal()
+    refresh_requested = Signal()
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        status_kind: str = "no_device",  # no_device, unauthorized, offline, general
+        device_serial: str = "",
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("设备连接排查指南 — ADB Tidy")
+        self.setMinimumWidth(680)
+        self.setMinimumHeight(560)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(12)
+
+        # Contextual top status banner
+        banner = QFrame()
+        banner.setObjectName("BannerWarn" if status_kind != "offline" else "BannerDanger")
+        b_lay = QVBoxLayout(banner)
+        b_lay.setContentsMargins(14, 10, 14, 10)
+        b_lay.setSpacing(4)
+
+        status_titles = {
+            "no_device": "⚠️ 未检测到安卓设备 — 请按以下 5 步快速排查",
+            "unauthorized": f"🔐 设备 {device_serial} 等待授权 (unauthorized)",
+            "offline": f"🔌 设备 {device_serial} 连接离线 (offline)",
+            "general": "📡 安卓 USB / ADB 连接指南与常见问题",
+        }
+        status_descs = {
+            "no_device": "绝大多数识别失败都源于「仅充电线材」、USB 模式未切换为传输文件、或未开启 USB 调试。",
+            "unauthorized": "请立即解锁手机屏幕，在「允许 USB 调试吗？」弹窗中勾选「一律允许」并点确定；若没弹窗请切换 USB 模式或撤销授权重插。",
+            "offline": "通常是线材松动、扩展坞供电不足、或本机 ADB 守护进程异常，可点击下方「重启 ADB 服务」并重新插拔数据线。",
+            "general": "请确认已开启 USB 调试并使用支持数据传输的线材连接电脑。",
+        }
+        t_lbl = QLabel(status_titles.get(status_kind, status_titles["general"]))
+        t_lbl.setObjectName("PageTitle")
+        d_lbl = QLabel(status_descs.get(status_kind, status_descs["general"]))
+        d_lbl.setWordWrap(True)
+        b_lay.addWidget(t_lbl)
+        b_lay.addWidget(d_lbl)
+        layout.addWidget(banner)
+
+        # Scrollable checklist cards
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = QWidget()
+        i_lay = QVBoxLayout(inner)
+        i_lay.setContentsMargins(2, 2, 6, 2)
+        i_lay.setSpacing(10)
+
+        checklist = [
+            (
+                "1. 检查数据线与电脑 USB 接口（排除「仅充电线」）",
+                "• 许多第三方或附赠充电线只有供电芯、没有数据芯，手机虽显示充电但电脑永远扫不到。\n"
+                "• 建议更换【原装数据线】或明确支持数据传输的 Type-C 线，并优先插在电脑【主板后置 USB 口】（避开老化前置口或无源分线器）。",
+            ),
+            (
+                "2. 切换 USB 连接模式（仅充电 ↔ 传输文件 / MTP）",
+                "• 连上电脑后下拉手机通知栏，点击「正在通过 USB 充电 / USB 选项」。\n"
+                "• 将模式切换为【传输文件 (MTP) / Android Auto】；如果本来就是传输文件却扫不到，可先切回【仅充电】再切回【传输文件】以重新握手触发授权弹窗。",
+            ),
+            (
+                "3. 确认已开启「开发者选项」与「USB 调试」",
+                "• 进入手机「设置 → 关于手机 → 软件信息」，连续点击【版本号】7 次开启开发者模式。\n"
+                "• 进入「开发者选项」，确认【USB 调试】已打开；若曾拒绝过授权，请点一次【撤销 USB 调试授权】后重插数据线，并在手机弹窗中勾选「一律允许」。",
+            ),
+            (
+                "4. 各主流品牌额外开关（防止扫描/权限调整受限）",
+                "• OPPO / 一加 / 真我 (ColorOS)：开发者选项底部开启【禁止权限监控】。\n"
+                "• 小米 / 红米 (MIUI / HyperOS)：开启【USB 调试（安全设置）】。\n"
+                "• 华为 / 荣耀 (HarmonyOS)：开启【仅充电模式下允许 ADB 调试】。\n"
+                "• 三星 (One UI)：若 Windows 设备管理器出现黄色感叹号，请安装官方 Samsung USB Driver。",
+            ),
+            (
+                "5. 排查 Windows 驱动与 5037 端口冲突",
+                "• 如果同时开着安卓模拟器（雷电 / MuMu / BlueStacks）或第三方手机助手，可能抢占 ADB 的 5037 端口导致设备离线或失联。\n"
+                "• 关闭冲突软件后，点击下方「重启 ADB 服务并重连」即可恢复。",
+            ),
+        ]
+
+        for title_txt, body_txt in checklist:
+            card = QFrame()
+            card.setObjectName("Card")
+            c_lay = QVBoxLayout(card)
+            c_lay.setContentsMargins(14, 11, 14, 11)
+            c_lay.setSpacing(5)
+            h = QLabel(title_txt)
+            h.setObjectName("SectionTitle")
+            b = QLabel(body_txt)
+            b.setWordWrap(True)
+            b.setObjectName("Muted")
+            c_lay.addWidget(h)
+            c_lay.addWidget(b)
+            i_lay.addWidget(card)
+
+        i_lay.addStretch()
+        scroll.setWidget(inner)
+        layout.addWidget(scroll, 1)
+
+        # Bottom action buttons
+        btn_row = QHBoxLayout()
+        btn_restart = QPushButton("重启 ADB 服务并重连")
+        btn_restart.clicked.connect(self._on_restart)
+        btn_retry = QPushButton("重新检测设备")
+        btn_retry.setObjectName("PrimaryButton")
+        btn_retry.clicked.connect(self._on_refresh)
+        btn_close = QPushButton("关闭")
+        btn_close.clicked.connect(self.accept)
+
+        btn_row.addWidget(btn_restart)
+        btn_row.addStretch()
+        btn_row.addWidget(btn_retry)
+        btn_row.addWidget(btn_close)
+        layout.addLayout(btn_row)
+
+    def _on_restart(self) -> None:
+        self.restart_adb_requested.emit()
+        self.accept()
+
+    def _on_refresh(self) -> None:
+        self.refresh_requested.emit()
+        self.accept()

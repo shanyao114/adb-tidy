@@ -211,6 +211,15 @@ class AdbClient:
         with self._lock:
             self.run_raw(["start-server"], timeout=15)
 
+    def restart_server(self) -> None:
+        """Restart the local ADB daemon to recover wedged USB sessions or offline devices."""
+        with self._lock:
+            try:
+                self.run_raw(["kill-server"], timeout=10)
+            except Exception:
+                pass
+            self.run_raw(["start-server"], timeout=15)
+
     def run_raw(
         self,
         args: list[str],

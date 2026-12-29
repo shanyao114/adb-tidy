@@ -14,13 +14,17 @@ class DeviceRefreshWorker(QThread):
     finished_devices = Signal(list)
     failed = Signal(str)
 
-    def __init__(self, adb: AdbClient) -> None:
+    def __init__(self, adb: AdbClient, restart_server: bool = False) -> None:
         super().__init__()
         self.adb = adb
+        self.restart_server = restart_server
 
     def run(self) -> None:
         try:
-            self.adb.ensure_server()
+            if self.restart_server:
+                self.adb.restart_server()
+            else:
+                self.adb.ensure_server()
             devices = self.adb.list_devices()
             self.finished_devices.emit(devices)
         except Exception as exc:

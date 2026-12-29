@@ -30,6 +30,7 @@ from .tabs.process_tab import ProcessTab
 from .tabs.recovery_tab import RecoveryTab
 from .tabs.storage_tab import StorageTab
 from .theme import DARK_PALETTE, LIGHT_PALETTE, build_stylesheet
+from .widgets import ConnectionGuideDialog
 from .workers import (
     AdbDownloadWorker,
     DeviceRefreshWorker,
@@ -134,8 +135,12 @@ class MainWindow(QMainWindow):
         dev_lbl.setObjectName("Muted")
         self.device_combo = QComboBox()
         self.device_combo.setMinimumWidth(300)
+        self.device_combo.currentIndexChanged.connect(lambda _: self._update_connection_banner())
         self.btn_refresh = QPushButton("刷新设备")
         self.btn_refresh.clicked.connect(self.refresh_devices)
+
+        self.btn_conn_help = QPushButton("连接排查")
+        self.btn_conn_help.clicked.connect(lambda: self._show_connection_guide())
 
         self.btn_scan = QPushButton("开始全面只读扫描")
         self.btn_scan.setObjectName("PrimaryButton")
@@ -145,9 +150,28 @@ class MainWindow(QMainWindow):
         tb_lay.addWidget(dev_lbl)
         tb_lay.addWidget(self.device_combo)
         tb_lay.addWidget(self.btn_refresh)
+        tb_lay.addWidget(self.btn_conn_help)
         tb_lay.addStretch()
         tb_lay.addWidget(self.btn_scan)
         r_lay.addWidget(topbar)
+
+        # Contextual USB Connection Troubleshooter Banner (shown on no_device / unauthorized / offline)
+        self.conn_banner = QFrame()
+        self.conn_banner.setObjectName("BannerWarn")
+        self.conn_banner.setVisible(False)
+        cb_lay = QHBoxLayout(self.conn_banner)
+        cb_lay.setContentsMargins(18, 10, 18, 10)
+        cb_lay.setSpacing(10)
+        self.conn_banner_lbl = QLabel("")
+        self.conn_banner_lbl.setWordWrap(True)
+        self.btn_conn_restart = QPushButton("重启 ADB 服务")
+        self.btn_conn_restart.clicked.connect(self.restart_adb_and_refresh)
+        self.btn_conn_guide = QPushButton("查看连接排查指南")
+        self.btn_conn_guide.clicked.connect(lambda: self._show_connection_guide())
+        cb_lay.addWidget(self.conn_banner_lbl, 1)
+        cb_lay.addWidget(self.btn_conn_restart)
+        cb_lay.addWidget(self.btn_conn_guide)
+        r_lay.addWidget(self.conn_banner)
 
         # Missing-ADB Inline Helper Banner
         self.adb_banner = QFrame()
@@ -292,9 +316,21 @@ class MainWindow(QMainWindow):
         if not self.adb.is_available:
             self.device_combo.clear()
             self.device_combo.addItem("请先安装或指定 ADB", None)
+            self.conn_banner.setVisible(False)
             return
         self._set_busy(True, "正在枚举已连接的安卓设备...", 30)
-        worker = DeviceRefreshWorker(self.adb)
+        worker = DeviceRefreshWorker(self.adb, restart_server=False)
+        self._active_worker = worker
+        worker.finished_devices.connect(self._on_devices_loaded)
+        worker.failed.connect(self._on_worker_error)
+        worker.start()
+
+    def restart_adb_and_refresh(self) -> None:
+        if not self.adb.is_available:
+            return
+        self._set_busy(True, "正在重启 ADB 守护进程并重新枚举设备...", 35)
+        self._log("正在执行 adb kill-server && adb start-server 重启守护进程...")
+        worker = DeviceRefreshWorker(self.adb, restart_server=True)
         self._active_worker = worker
         worker.finished_devices.connect(self._on_devices_loaded)
         worker.failed.connect(self._on_worker_error)
@@ -304,10 +340,13 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         self._devices = devices
         prev_serial = self.device_combo.currentData()
+        self.device_combo.blockSignals(True)
         self.device_combo.clear()
         if not devices:
-            self.device_combo.addItem("未检测到设备 — 请连接数据线并开启 USB 调试", None)
-            self._log("未发现已连接的 ADB 设备。")
+            self.device_combo.addItem("未检测到设备 — 请检查数据线 / USB 模式 / USB 调试", None)
+            self.device_combo.blockSignals(False)
+            self._update_connection_banner()
+            self._log("未发现已连接的 ADB 设备（请检查线材、传输文件模式与 USB 调试）。")
             return
         select_idx = 0
         for idx, d in enumerate(devices):
@@ -315,22 +354,70 @@ class MainWindow(QMainWindow):
             if d.serial == prev_serial:
                 select_idx = idx
         self.device_combo.setCurrentIndex(select_idx)
+        self.device_combo.blockSignals(False)
+        self._update_connection_banner()
         self._log(f"检测到 {len(devices)} 台设备：" + ", ".join(d.display_label for d in devices))
 
-    def _current_ready_serial(self) -> Optional[str]:
+    def _current_device_status(self) -> tuple[str, str]:
+        """Return (status_kind, serial) where status_kind in {'ready', 'no_device', 'unauthorized', 'offline'}."""
         serial = self.device_combo.currentData()
         if not serial:
-            QMessageBox.information(self, "未连接设备", "请先通过 USB 连接安卓设备，并在手机上开启「USB 调试」后点击「刷新设备」。")
-            return None
+            return "no_device", ""
         for d in self._devices:
-            if d.serial == serial and d.state != "device":
-                QMessageBox.warning(
-                    self,
-                    "设备未就绪",
-                    f"设备 {d.serial} 当前状态为 [{d.state}]。\n如果是 unauthorized，请在手机屏幕上点击「始终允许 USB 调试」后重新刷新。",
-                )
-                return None
-        return str(serial)
+            if d.serial == serial:
+                if d.state == "device":
+                    return "ready", d.serial
+                if d.state == "unauthorized":
+                    return "unauthorized", d.serial
+                return "offline", d.serial
+        return "no_device", ""
+
+    def _update_connection_banner(self) -> None:
+        if not self.adb.is_available:
+            self.conn_banner.setVisible(False)
+            return
+        kind, serial = self._current_device_status()
+        if kind == "ready":
+            self.conn_banner.setVisible(False)
+            return
+        if kind == "no_device":
+            self.conn_banner.setObjectName("BannerWarn")
+            self.conn_banner_lbl.setText(
+                "⚠️ 未检测到设备：请排查是否为「仅充电线」、下拉手机通知栏将 USB 模式切换为「传输文件 (MTP)」"
+                "（或在「仅充电 ↔ 传输文件」间切换一次触发握手），并确认已开启「开发者选项 → USB 调试」。"
+            )
+        elif kind == "unauthorized":
+            self.conn_banner.setObjectName("BannerWarn")
+            self.conn_banner_lbl.setText(
+                f"🔐 设备 {serial} 等待授权 (unauthorized)：请解锁手机屏幕并点击「允许 USB 调试」"
+                "（勾选「一律允许」）；若未弹窗，尝试切换 USB 模式或撤销调试授权后重插数据线。"
+            )
+        else:
+            self.conn_banner.setObjectName("BannerDanger")
+            self.conn_banner_lbl.setText(
+                f"🔌 设备 {serial} 当前离线 (offline)：可能因数据线接触不良、USB 接口供电不稳或 ADB 守护进程卡死，"
+                "建议点击「重启 ADB 服务」并重新插拔数据线。"
+            )
+        self.conn_banner.style().unpolish(self.conn_banner)
+        self.conn_banner.style().polish(self.conn_banner)
+        self.conn_banner.setVisible(True)
+
+    def _show_connection_guide(self, status_kind: Optional[str] = None, serial: str = "") -> None:
+        if status_kind is None:
+            cur_kind, cur_serial = self._current_device_status()
+            status_kind = "general" if cur_kind == "ready" else cur_kind
+            serial = cur_serial
+        dlg = ConnectionGuideDialog(self, status_kind=status_kind, device_serial=serial)
+        dlg.restart_adb_requested.connect(self.restart_adb_and_refresh)
+        dlg.refresh_requested.connect(self.refresh_devices)
+        dlg.exec()
+
+    def _current_ready_serial(self) -> Optional[str]:
+        kind, serial = self._current_device_status()
+        if kind == "ready" and serial:
+            return serial
+        self._show_connection_guide(status_kind=kind, serial=serial)
+        return None
 
     def start_full_scan(self) -> None:
         serial = self._current_ready_serial()

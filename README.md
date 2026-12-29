@@ -49,7 +49,7 @@
 
 1. **便携发行版（推荐普通用户）**：GitHub Releases 发布的 `ADB-Tidy-Windows-x64.zip` 已通过官方 GitHub Actions 自动打包进 Google 官方 `platform-tools`（`adb.exe` + 驱动 DLL），**解压后双击 `ADB-Tidy.exe` 即可运行，无需安装 Python 或 ADB**。
 2. **源码运行一键自动下载**：从源码运行时若本机未安装 ADB，点击界面顶部横幅的 **「一键下载官方 ADB」**（或运行 `python scripts/fetch_adb.py`），即可直接从 Google 官方源下载并自动放到 `vendor/platform-tools/`。
-3. **兼容已有环境**：支持自动复用系统 `PATH` 中的 `adb`，或点击左下角「指定本地 ADB 路径」手动选择。
+3. **兼容已有环境与连接排查引导**：支持自动复用系统 `PATH` 中的 `adb` 或手动指定路径；未扫描到设备、处于 `unauthorized` 未授权或 `offline` 离线时自动弹出内联排查横幅与 5 步连接指南（线材检查、仅充电 ↔ 传输文件 MTP 切换、各品牌额外调试开关、5037 端口冲突排查及一键重启 ADB 守护进程）。
 
 ---
 

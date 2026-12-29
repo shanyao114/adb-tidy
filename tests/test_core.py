@@ -162,6 +162,15 @@ class TestCoreParsersAndSafety(unittest.TestCase):
         # Passes on machines with bundled or PATH adb, or cleanly returns missing
         self.assertIn(res.source, ("bundled", "path", "custom", "missing"))
 
+    def test_adb_restart_server_sequence(self) -> None:
+        from adb_tidy.core.adb import AdbClient
+
+        calls: list[list[str]] = []
+        client = AdbClient()
+        client.run_raw = lambda args, **kwargs: calls.append(list(args))  # type: ignore[method-assign]
+        client.restart_server()
+        self.assertEqual(calls, [["kill-server"], ["start-server"]])
+
     def test_important_storage_double_confirm_classification(self) -> None:
         safe_cache = StorageItem(
             "c1", "QQ 日志", "缓存", "/storage/emulated/0/Android/data/com.tencent.mobileqq/files/tencent/msflogs",
