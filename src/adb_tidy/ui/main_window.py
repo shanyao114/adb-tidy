@@ -1,0 +1,463 @@
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import __app_name__, __version__
+from ..core.adb import AdbClient
+from ..core.formatting import format_bytes
+from ..core.models import AdbDevice, ExecutionSummary, ScanReport, StorageItem
+from ..core.process_manager import ProcessActionRequest, ProcessManager, export_report_markdown
+from .tabs.dashboard_tab import DashboardTab
+from .tabs.process_tab import ProcessTab
+from .tabs.recovery_tab import RecoveryTab
+from .tabs.storage_tab import StorageTab
+from .theme import DARK_PALETTE, LIGHT_PALETTE, build_stylesheet
+from .workers import (
+    AdbDownloadWorker,
+    DeviceRefreshWorker,
+    FullScanWorker,
+    ProcessActionWorker,
+    StorageCleanupWorker,
+)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, auto_refresh: bool = True) -> None:
+        super().__init__()
+        self.setWindowTitle(f"{__app_name__} v{__version__} — 安卓无 Root 存储与进程清理工具")
+        self.resize(1380, 860)
+        self.setMinimumSize(1120, 700)
+
+        self.adb = AdbClient()
+        self._devices: list[AdbDevice] = []
+        self._report: Optional[ScanReport] = None
+        self._active_worker = None
+        self._is_dark = True
+
+        self._build_ui()
+        self._apply_theme()
+        self._update_adb_status_ui()
+
+        # Auto-discover connected ADB devices shortly after window opens
+        if auto_refresh:
+            QTimer.singleShot(250, self.refresh_devices)
+
+    def _build_ui(self) -> None:
+        root = QWidget()
+        self.setCentralWidget(root)
+        root_lay = QHBoxLayout(root)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setSpacing(0)
+
+        # --- Left Navigation Sidebar ---
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(252)
+        sb_lay = QVBoxLayout(sidebar)
+        sb_lay.setContentsMargins(14, 18, 14, 16)
+        sb_lay.setSpacing(6)
+
+        brand_title = QLabel(f"✦  {__app_name__}")
+        brand_title.setObjectName("AppTitle")
+        brand_sub = QLabel(f"v{__version__} · 先扫描后操作 · 无 Root")
+        brand_sub.setObjectName("AppSubtitle")
+        sb_lay.addWidget(brand_title)
+        sb_lay.addWidget(brand_sub)
+        sb_lay.addSpacing(18)
+
+        self._nav_buttons: list[QPushButton] = []
+        nav_specs = [
+            ("概览仪表盘", 0),
+            ("存储扫描与清理", 1),
+            ("后台进程与权限", 2),
+            ("冻结恢复与日志", 3),
+        ]
+        for label, idx in nav_specs:
+            btn = QPushButton(label)
+            btn.setObjectName("NavButton")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=idx: self.switch_page(i))
+            sb_lay.addWidget(btn)
+            self._nav_buttons.append(btn)
+
+        sb_lay.addStretch()
+
+        # Sidebar bottom utility box
+        self.adb_status_lbl = QLabel("正在检测 ADB...")
+        self.adb_status_lbl.setObjectName("Muted")
+        self.adb_status_lbl.setWordWrap(True)
+        sb_lay.addWidget(self.adb_status_lbl)
+
+        btn_pick_adb = QPushButton("指定本地 ADB 路径")
+        btn_pick_adb.clicked.connect(self._pick_custom_adb)
+        sb_lay.addWidget(btn_pick_adb)
+
+        self.btn_theme = QPushButton("切换浅色主题")
+        self.btn_theme.clicked.connect(self._toggle_theme)
+        sb_lay.addWidget(self.btn_theme)
+
+        root_lay.addWidget(sidebar)
+
+        # --- Right Main Content Column ---
+        right = QWidget()
+        r_lay = QVBoxLayout(right)
+        r_lay.setContentsMargins(0, 0, 0, 0)
+        r_lay.setSpacing(0)
+
+        # Top Device Action Bar
+        topbar = QFrame()
+        topbar.setObjectName("TopBar")
+        topbar.setFixedHeight(64)
+        tb_lay = QHBoxLayout(topbar)
+        tb_lay.setContentsMargins(20, 10, 20, 10)
+        tb_lay.setSpacing(10)
+
+        dev_lbl = QLabel("目标设备：")
+        dev_lbl.setObjectName("Muted")
+        self.device_combo = QComboBox()
+        self.device_combo.setMinimumWidth(300)
+        self.btn_refresh = QPushButton("刷新设备")
+        self.btn_refresh.clicked.connect(self.refresh_devices)
+
+        self.btn_scan = QPushButton("开始全面只读扫描")
+        self.btn_scan.setObjectName("PrimaryButton")
+        self.btn_scan.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_scan.clicked.connect(self.start_full_scan)
+
+        tb_lay.addWidget(dev_lbl)
+        tb_lay.addWidget(self.device_combo)
+        tb_lay.addWidget(self.btn_refresh)
+        tb_lay.addStretch()
+        tb_lay.addWidget(self.btn_scan)
+        r_lay.addWidget(topbar)
+
+        # Missing-ADB Inline Helper Banner
+        self.adb_banner = QFrame()
+        self.adb_banner.setObjectName("BannerDanger")
+        self.adb_banner.setVisible(False)
+        ab_lay = QHBoxLayout(self.adb_banner)
+        ab_lay.setContentsMargins(18, 10, 18, 10)
+        ab_lbl = QLabel("未检测到 ADB 环境。点击右侧按钮可从 Google 官方仓库一键下载并内置 Platform-Tools（无需手动配置环境变量）。")
+        ab_lbl.setWordWrap(True)
+        self.btn_dl_adb = QPushButton("一键下载官方 ADB")
+        self.btn_dl_adb.setObjectName("PrimaryButton")
+        self.btn_dl_adb.clicked.connect(self._download_adb)
+        ab_lay.addWidget(ab_lbl, 1)
+        ab_lay.addWidget(self.btn_dl_adb)
+        r_lay.addWidget(self.adb_banner)
+
+        # Live Progress Banner
+        self.progress_bar_frame = QFrame()
+        self.progress_bar_frame.setObjectName("TopBar")
+        self.progress_bar_frame.setVisible(False)
+        pb_lay = QHBoxLayout(self.progress_bar_frame)
+        pb_lay.setContentsMargins(20, 8, 20, 8)
+        pb_lay.setSpacing(12)
+        self.progress_lbl = QLabel("准备中...")
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setFixedWidth(260)
+        pb_lay.addWidget(self.progress_lbl, 1)
+        pb_lay.addWidget(self.progress_bar)
+        r_lay.addWidget(self.progress_bar_frame)
+
+        # Feedback Result Banner (dismissible)
+        self.result_banner = QFrame()
+        self.result_banner.setObjectName("BannerSafe")
+        self.result_banner.setVisible(False)
+        rb_lay = QHBoxLayout(self.result_banner)
+        rb_lay.setContentsMargins(18, 10, 18, 10)
+        self.result_lbl = QLabel("")
+        self.result_lbl.setWordWrap(True)
+        btn_close_res = QPushButton("关闭提示")
+        btn_close_res.clicked.connect(lambda: self.result_banner.setVisible(False))
+        rb_lay.addWidget(self.result_lbl, 1)
+        rb_lay.addWidget(btn_close_res)
+        r_lay.addWidget(self.result_banner)
+
+        # Stacked Pages
+        self.stack = QStackedWidget()
+        self.dashboard_tab = DashboardTab()
+        self.storage_tab = StorageTab()
+        self.process_tab = ProcessTab()
+        self.recovery_tab = RecoveryTab()
+
+        self.dashboard_tab.navigate_requested.connect(self.switch_page)
+        self.storage_tab.cleanup_requested.connect(self._run_storage_cleanup)
+        self.storage_tab.open_app_info_requested.connect(self._open_app_info_on_device)
+        self.process_tab.actions_requested.connect(self._run_process_actions)
+        self.recovery_tab.restore_requested.connect(self._run_process_actions)
+        self.recovery_tab.export_report_requested.connect(self._export_markdown_report)
+
+        self.stack.addWidget(self.dashboard_tab)
+        self.stack.addWidget(self.storage_tab)
+        self.stack.addWidget(self.process_tab)
+        self.stack.addWidget(self.recovery_tab)
+        r_lay.addWidget(self.stack, 1)
+
+        root_lay.addWidget(right, 1)
+        self.switch_page(0)
+
+    def _apply_theme(self) -> None:
+        palette = DARK_PALETTE if self._is_dark else LIGHT_PALETTE
+        self.setStyleSheet(build_stylesheet(palette))
+        self.btn_theme.setText("切换浅色主题" if self._is_dark else "切换深色主题")
+
+    def _toggle_theme(self) -> None:
+        self._is_dark = not self._is_dark
+        self._apply_theme()
+
+    def switch_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        for i, btn in enumerate(self._nav_buttons):
+            btn.setProperty("active", i == index)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+    def _log(self, message: str) -> None:
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        self.recovery_tab.append_log(f"[{ts}] {message}")
+
+    def _set_busy(self, busy: bool, text: str = "", pct: int = 0) -> None:
+        self.btn_scan.setEnabled(not busy and self.adb.is_available)
+        self.btn_refresh.setEnabled(not busy and self.adb.is_available)
+        self.device_combo.setEnabled(not busy)
+        self.progress_bar_frame.setVisible(busy)
+        if busy:
+            self.progress_lbl.setText(text)
+            self.progress_bar.setValue(pct)
+
+    def _update_adb_status_ui(self) -> None:
+        res = self.adb.resolution
+        src_map = {"bundled": "内置 ADB", "custom": "自定义 ADB", "path": "系统 PATH ADB", "missing": "未找到 ADB"}
+        if res.path:
+            ver = res.version.replace("Android Debug Bridge version ", "v") if res.version else ""
+            self.adb_status_lbl.setText(f"● {src_map[res.source]} {ver}\n{res.path.name}")
+            self.adb_banner.setVisible(False)
+            self.btn_scan.setEnabled(True)
+            self.btn_refresh.setEnabled(True)
+        else:
+            self.adb_status_lbl.setText("○ 未找到 ADB 环境")
+            self.adb_banner.setVisible(True)
+            self.btn_scan.setEnabled(False)
+            self.btn_refresh.setEnabled(False)
+
+    def _pick_custom_adb(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择 adb 可执行文件", "", "ADB Executable (adb.exe adb);;All Files (*)"
+        )
+        if path:
+            self.adb.refresh_adb_path(path)
+            self._update_adb_status_ui()
+            self._log(f"已指定 ADB 路径：{path}")
+            self.refresh_devices()
+
+    def _download_adb(self) -> None:
+        self.btn_dl_adb.setEnabled(False)
+        self._set_busy(True, "正在从 Google 官方源下载 Platform-Tools...", 5)
+        worker = AdbDownloadWorker()
+        self._active_worker = worker
+        worker.progress.connect(lambda pct, msg: self._set_busy(True, msg, pct))
+        worker.succeeded.connect(self._on_adb_downloaded)
+        worker.failed.connect(self._on_worker_error)
+        worker.start()
+
+    def _on_adb_downloaded(self, adb_path: str) -> None:
+        self.btn_dl_adb.setEnabled(True)
+        self._set_busy(False)
+        self.adb.refresh_adb_path()
+        self._update_adb_status_ui()
+        self._log(f"官方 ADB 下载并内置成功：{adb_path}")
+        self.refresh_devices()
+
+    def refresh_devices(self) -> None:
+        if not self.adb.is_available:
+            self.device_combo.clear()
+            self.device_combo.addItem("请先安装或指定 ADB", None)
+            return
+        self._set_busy(True, "正在枚举已连接的安卓设备...", 30)
+        worker = DeviceRefreshWorker(self.adb)
+        self._active_worker = worker
+        worker.finished_devices.connect(self._on_devices_loaded)
+        worker.failed.connect(self._on_worker_error)
+        worker.start()
+
+    def _on_devices_loaded(self, devices: list[AdbDevice]) -> None:
+        self._set_busy(False)
+        self._devices = devices
+        prev_serial = self.device_combo.currentData()
+        self.device_combo.clear()
+        if not devices:
+            self.device_combo.addItem("未检测到设备 — 请连接数据线并开启 USB 调试", None)
+            self._log("未发现已连接的 ADB 设备。")
+            return
+        select_idx = 0
+        for idx, d in enumerate(devices):
+            self.device_combo.addItem(d.display_label, d.serial)
+            if d.serial == prev_serial:
+                select_idx = idx
+        self.device_combo.setCurrentIndex(select_idx)
+        self._log(f"检测到 {len(devices)} 台设备：" + ", ".join(d.display_label for d in devices))
+
+    def _current_ready_serial(self) -> Optional[str]:
+        serial = self.device_combo.currentData()
+        if not serial:
+            QMessageBox.information(self, "未连接设备", "请先通过 USB 连接安卓设备，并在手机上开启「USB 调试」后点击「刷新设备」。")
+            return None
+        for d in self._devices:
+            if d.serial == serial and d.state != "device":
+                QMessageBox.warning(
+                    self,
+                    "设备未就绪",
+                    f"设备 {d.serial} 当前状态为 [{d.state}]。\n如果是 unauthorized，请在手机屏幕上点击「始终允许 USB 调试」后重新刷新。",
+                )
+                return None
+        return str(serial)
+
+    def start_full_scan(self) -> None:
+        serial = self._current_ready_serial()
+        if not serial:
+            return
+        self.result_banner.setVisible(False)
+        self._set_busy(True, f"正在对 {serial} 进行全面只读扫描...", 5)
+        self._log(f"开始对设备 {serial} 进行只读扫描...")
+        worker = FullScanWorker(self.adb, serial)
+        self._active_worker = worker
+        worker.progress.connect(lambda pct, msg: self._set_busy(True, msg, pct))
+        worker.completed.connect(self._on_scan_completed)
+        worker.failed.connect(self._on_worker_error)
+        worker.start()
+
+    def _on_scan_completed(self, report: ScanReport) -> None:
+        self._set_busy(False)
+        self.apply_scan_report(report)
+
+    def apply_scan_report(self, report: ScanReport) -> None:
+        """Populate all 4 views from a ScanReport (also used for visual verification)."""
+        self._report = report
+        self.dashboard_tab.set_report(report)
+        self.storage_tab.set_report(report)
+        self.process_tab.set_report(report)
+        self.recovery_tab.set_report(report)
+
+        self._nav_buttons[1].setText(f"存储扫描与清理  ({format_bytes(report.reclaimable_safe_bytes)})")
+        flagged = sum(1 for p in report.processes if p.suggested_actions)
+        self._nav_buttons[2].setText(f"后台进程与权限  ({flagged})")
+        self._nav_buttons[3].setText(f"冻结恢复与日志  ({len(report.disabled_packages)})")
+
+        d = report.device
+        self._log(
+            f"扫描完成：{d.friendly_name} ({d.rom_name}) | "
+            f"可用 {format_bytes(d.storage_free_bytes)} / {format_bytes(d.storage_total_bytes)} | "
+            f"可安全释放 {format_bytes(report.reclaimable_safe_bytes)} | "
+            f"可优化后台 {flagged} 项"
+        )
+
+    def _run_storage_cleanup(self, items: list[StorageItem]) -> None:
+        serial = self._current_ready_serial()
+        if not serial or not items:
+            return
+        self._set_busy(True, f"正在安全清理选中的 {len(items)} 项...", 10)
+        self._log(f"开始执行 {len(items)} 项存储清理...")
+        worker = StorageCleanupWorker(self.adb, serial, items)
+        self._active_worker = worker
+        worker.progress.connect(lambda pct, msg: self._set_busy(True, msg, pct))
+        worker.completed.connect(self._on_storage_cleanup_done)
+        worker.failed.connect(self._on_worker_error)
+        worker.start()
+
+    def _on_storage_cleanup_done(self, summary: ExecutionSummary) -> None:
+        self._set_busy(False)
+        for r in summary.results:
+            icon = "✅" if r.success else "❌"
+            self._log(f"  {icon} {r.target}: {r.message}")
+
+        freed_txt = format_bytes(summary.net_freed_bytes)
+        before_txt = format_bytes(summary.free_before_bytes or 0)
+        after_txt = format_bytes(summary.free_after_bytes or 0)
+        banner_msg = (
+            f"✅ 存储清理完成（成功 {summary.succeeded_count} 项，失败 {summary.failed_count} 项）："
+            f"可用空间 {before_txt} → {after_txt}，实测净释放 {freed_txt}！正在自动复扫刷新..."
+        )
+        self._log(banner_msg)
+        self.result_lbl.setText(banner_msg)
+        self.result_banner.setObjectName("BannerSafe")
+        self.result_banner.style().unpolish(self.result_banner)
+        self.result_banner.style().polish(self.result_banner)
+        self.result_banner.setVisible(True)
+        QTimer.singleShot(600, self.start_full_scan)
+
+    def _run_process_actions(self, requests: list[ProcessActionRequest]) -> None:
+        serial = self._current_ready_serial()
+        if not serial or not requests:
+            return
+        self._set_busy(True, f"正在执行 {len(requests)} 步进程与权限调整...", 10)
+        self._log(f"开始执行 {len(requests)} 步进程/权限调整...")
+        worker = ProcessActionWorker(self.adb, serial, requests)
+        self._active_worker = worker
+        worker.progress.connect(lambda pct, msg: self._set_busy(True, msg, pct))
+        worker.completed.connect(self._on_process_actions_done)
+        worker.failed.connect(self._on_worker_error)
+        worker.start()
+
+    def _on_process_actions_done(self, summary: ExecutionSummary) -> None:
+        self._set_busy(False)
+        for r in summary.results:
+            icon = "✅" if r.success else "⚠️"
+            self._log(f"  {icon} [{r.action}] {r.target} -> {r.message}")
+
+        msg = f"操作执行完成：成功 {summary.succeeded_count} 项，受限/失败 {summary.failed_count} 项（详见「冻结恢复与日志」）。正在刷新状态..."
+        self._log(msg)
+        self.result_lbl.setText(msg)
+        self.result_banner.setObjectName("BannerSafe" if summary.failed_count == 0 else "BannerWarn")
+        self.result_banner.style().unpolish(self.result_banner)
+        self.result_banner.style().polish(self.result_banner)
+        self.result_banner.setVisible(True)
+        QTimer.singleShot(600, self.start_full_scan)
+
+    def _open_app_info_on_device(self, package_name: str) -> None:
+        serial = self._current_ready_serial()
+        if not serial:
+            return
+        try:
+            ProcessManager(self.adb).open_app_info(serial, package_name)
+            self._log(f"已在手机屏幕上打开应用详情页：{package_name}")
+        except Exception as exc:
+            QMessageBox.warning(self, "打开失败", str(exc))
+
+    def _export_markdown_report(self) -> None:
+        if not self._report:
+            QMessageBox.information(self, "暂无报告", "请先执行一次只读扫描后再导出报告。")
+            return
+        default_name = f"adb-tidy-report-{self._report.device.model or self._report.device.serial}.md"
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "导出 Markdown 扫描报告", default_name, "Markdown (*.md);;All Files (*)"
+        )
+        if out_path:
+            Path(out_path).write_text(export_report_markdown(self._report), encoding="utf-8")
+            self._log(f"已导出扫描报告：{out_path}")
+            QMessageBox.information(self, "导出成功", f"扫描报告已保存到：\n{out_path}")
+
+    def _on_worker_error(self, err_msg: str) -> None:
+        self._set_busy(False)
+        self.btn_dl_adb.setEnabled(True)
+        self._log(f"❌ 错误：{err_msg}")
+        QMessageBox.critical(self, "操作失败", err_msg)

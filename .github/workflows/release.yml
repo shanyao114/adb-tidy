@@ -1,0 +1,42 @@
+name: Build Portable Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Fetch official Google Android Platform-Tools
+        run: python scripts/fetch_adb.py
+
+      - name: Build standalone Windows bundle with bundled ADB
+        shell: pwsh
+        run: .\scripts\build_windows.ps1 -SkipDownload
+
+      - name: Upload Release Asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/ADB-Tidy-Windows-x64.zip
+          generate_release_notes: true

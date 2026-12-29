@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from adb_tidy.core.adb import resolve_adb
+from adb_tidy.core.cleaner import build_cleanup_script
+from adb_tidy.core.formatting import format_bytes, format_standby_bucket
+from adb_tidy.core.models import (
+    DeviceInfo,
+    RiskLevel,
+    ScanReport,
+    StorageActionKind,
+    StorageItem,
+)
+from adb_tidy.core.process_manager import (
+    ProcessActionRequest,
+    ProcessManager,
+    export_report_markdown,
+    remove_from_colon_list,
+)
+from adb_tidy.core.rules import is_core_protected, lookup_package
+from adb_tidy.core.scanner import (
+    find_duplicate_candidates,
+    find_extracted_zip_candidates,
+    parse_cpu_time_seconds,
+    parse_diskstats_text,
+    parse_oneui_version,
+    parse_uptime_days,
+    select_older_versioned_zips,
+)
+
+
+class TestCoreParsersAndSafety(unittest.TestCase):
+    def test_parse_oneui_version(self) -> None:
+        self.assertEqual(parse_oneui_version("50100"), "One UI 5.1")
+        self.assertEqual(parse_oneui_version("80500"), "One UI 8.5")
+        self.assertEqual(parse_oneui_version("60101"), "One UI 6.1.1")
+        self.assertEqual(parse_oneui_version(""), "")
+
+    def test_parse_uptime_and_cpu_time(self) -> None:
+        self.assertAlmostEqual(parse_uptime_days("06:44:28 up 78 days,  7:47,  0 users"), 78.32, places=1)
+        self.assertAlmostEqual(parse_uptime_days("06:31:24 up 7 days,  9:12,  0 users"), 7.38, places=1)
+        self.assertEqual(parse_cpu_time_seconds("02:01:15"), 7275)
+        self.assertEqual(parse_cpu_time_seconds("2-12:33:14"), 2 * 86400 + 12 * 3600 + 33 * 60 + 14)
+
+    def test_diskstats_filters_stale_uninstalled_packages(self) -> None:
+        sample = """
+        Data-Free: 100000K / 200000K total = 50% free
+        Package Names: ["com.tencent.mm", "com.hypergryph.endfield", "com.small.stale"]
+        App Sizes: [1000000000, 15000000000, 1000000]
+        App Data Sizes: [2000000000, 5000000000, 1000000]
+        Cache Sizes: [500000000, 100000000, 500000]
+        """
+        active, stale, total_cache = parse_diskstats_text(
+            sample,
+            installed_pkgs={"com.tencent.mm"},
+            third_party_pkgs={"com.tencent.mm"},
+        )
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0].package_name, "com.tencent.mm")
+        self.assertEqual(total_cache, 500000000)
+        self.assertEqual(len(stale), 1)
+        self.assertEqual(stale[0].package_name, "com.hypergryph.endfield")
+
+    def test_colon_list_surgery_preserves_other_services(self) -> None:
+        raw = (
+            "com.omarea.vtools/.AccessibilitySceneMode:"
+            "li.songe.gkd/com.google.android.accessibility.selecttospeak.SelectToSpeakService:"
+            "com.netease.uuremote/com.remote.provider.service.UURemoteAccessibilityService"
+        )
+        after = remove_from_colon_list(
+            raw,
+            "com.netease.uuremote/com.remote.provider.service.UURemoteAccessibilityService",
+        )
+        self.assertEqual(
+            after,
+            "com.omarea.vtools/.AccessibilitySceneMode:"
+            "li.songe.gkd/com.google.android.accessibility.selecttospeak.SelectToSpeakService",
+        )
+        # Removing the only item returns empty string cleanly
+        only = "com.samsung.android.carlink/com.samsung.android.carlink.common.service.AccessibilityService"
+        self.assertEqual(remove_from_colon_list(only, "com.samsung.android.carlink"), "")
+
+    def test_duplicate_candidate_primary_selection(self) -> None:
+        files = [
+            ("/storage/emulated/0/Download/photo (1).png", 3 * 1024 * 1024),
+            ("/storage/emulated/0/Download/photo.png", 3 * 1024 * 1024),
+            ("/storage/emulated/0/MT2/app.zip", 26 * 1024 * 1024),
+            ("/storage/emulated/0/Download/app.zip", 26 * 1024 * 1024),
+        ]
+        pairs = find_duplicate_candidates(files)
+        self.assertEqual(len(pairs), 2)
+        pair_map = {dup: keep for keep, dup, _ in pairs}
+        self.assertEqual(pair_map["/storage/emulated/0/Download/photo (1).png"], "/storage/emulated/0/Download/photo.png")
+        self.assertEqual(pair_map["/storage/emulated/0/MT2/app.zip"], "/storage/emulated/0/Download/app.zip")
+
+    def test_extracted_zip_detection(self) -> None:
+        archives = [("/storage/emulated/0/Download/切图打包 (1).zip", 18 * 1024 * 1024)]
+        dirs = ["/storage/emulated/0/Download/切图打包1"]
+        matches = find_extracted_zip_candidates(archives, dirs)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0][1], "/storage/emulated/0/Download/切图打包1")
+
+    def test_versioned_wxa_keeps_newest(self) -> None:
+        entries = [
+            ("/storage/emulated/0/.../wxa_dynamic_pkg_release_arm64-v8a-4.2.7-771-release.zip", 48_000_000),
+            ("/storage/emulated/0/.../wxa_dynamic_pkg_release_arm64-v8a-4.2.7-1049-release.zip", 48_000_000),
+            ("/storage/emulated/0/.../wxa_dynamic_pkg_release_arm64-v8a-4.2.7-1035-release.zip", 48_000_000),
+        ]
+        newest, older = select_older_versioned_zips(entries)
+        self.assertTrue(newest and newest.endswith("1049-release.zip"))
+        self.assertEqual(len(older), 2)
+
+    def test_cleanup_script_guards_and_quoting(self) -> None:
+        dup_item = StorageItem(
+            id="dup:1",
+            title="重复文件",
+            category="重复",
+            path="/storage/emulated/0/Download/file (1).png",
+            size_bytes=3_000_000,
+            risk=RiskLevel.SAFE,
+            action=StorageActionKind.DELETE_DUP_FILE,
+            keep_path="/storage/emulated/0/Download/file.png",
+            expected_md5="deadbeef",
+        )
+        script = build_cleanup_script([dup_item])
+        self.assertIn("md5sum", script)
+        self.assertIn("find \"$d\" -mindepth 1 -delete", script)
+        self.assertIn("'/storage/emulated/0/Download/file (1).png'", script)
+
+    def test_core_protected_refuses_disable(self) -> None:
+        self.assertTrue(is_core_protected("com.android.systemui"))
+        self.assertTrue(is_core_protected("com.sec.android.app.launcher"))
+        self.assertFalse(is_core_protected("com.samsung.android.app.sreminder"))
+
+        class _DummyAdb:
+            def shell(self, *args, **kwargs):
+                raise AssertionError("Should never invoke shell for protected package!")
+
+        mgr = ProcessManager(_DummyAdb())  # type: ignore[arg-type]
+        res = mgr.execute_batch("TEST", [ProcessActionRequest("com.android.systemui", "disable")])
+        self.assertEqual(res.failed_count, 1)
+        self.assertIn("核心保护", res.results[0].message)
+
+    def test_formatting_and_markdown_export(self) -> None:
+        self.assertEqual(format_bytes(1024 * 1024 * 1024), "1.00 GB")
+        self.assertEqual(format_standby_bucket(45), "45 (受限)")
+        self.assertEqual(lookup_package("com.samsung.android.app.sreminder").label, "三星生活助手")
+        rep = ScanReport(device=DeviceInfo(serial="DEMO123", brand="samsung", model="SM-S9080", android_version="13"))
+        md = export_report_markdown(rep)
+        self.assertIn("# ADB Tidy 设备扫描报告", md)
+        self.assertIn("SM-S9080", md)
+
+    def test_bundled_adb_resolution(self) -> None:
+        res = resolve_adb()
+        # Passes on machines with bundled or PATH adb, or cleanly returns missing
+        self.assertIn(res.source, ("bundled", "path", "custom", "missing"))
+
+
+if __name__ == "__main__":
+    unittest.main()
