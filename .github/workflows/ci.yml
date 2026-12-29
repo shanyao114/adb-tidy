@@ -5,12 +5,25 @@ on:
     branches: [ main, master ]
   pull_request:
 
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ windows-latest, ubuntu-latest, macos-latest ]
-        python-version: [ "3.11", "3.12" ]
+        include:
+          - os: windows-latest
+            python-version: "3.11"
+          - os: windows-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

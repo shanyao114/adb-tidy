@@ -12,6 +12,8 @@ from adb_tidy.core.adb import download_official_platform_tools, get_local_adb_di
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     target = get_local_adb_dir()
     print(f"Target directory: {target}")
     adb_bin = download_official_platform_tools(
