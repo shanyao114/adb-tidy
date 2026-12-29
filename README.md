@@ -13,7 +13,7 @@
 ### 1. 坚持「先只读扫描，再逐项勾选，最后确认执行」
 - **只读扫描零改动**：扫描阶段仅读取设备信息、目录体积、应用统计、进程与权限状态，绝不自动删除或修改任何内容。
 - **四级风险标识**：清晰区分 `🟢 安全` / `🟡 按需` / `🟠 谨慎` / `🔴 重点`，大体积个人文件与后台进程默认**绝不自动勾选**。
-- **执行前清单二次确认**：每次清理或调整权限前弹出完整目标明细框，执行后实时核验实际释放字节（`df -k /data` 前后对比）。
+- **执行前清单确认 + 重要项二次安全锁**：每次操作前展示完整目标明细；凡涉及**大体积/个人目录文件删除**、**清除应用数据 (`pm clear`)**、**冻结系统/厂商组件**、**修改微信/QQ/手表等重要保留应用**或**撤销无障碍/通知监听权限**时，自动触发红色**二次确认安全锁**（需勾选确认框 + 输入 `确认` / `YES` 解锁），防止误操作；执行后实时核验净释放空间（`df -k /data`）。
 
 ### 2. 智能存储扫描与防误删保护
 - **全机缓存 + 常见 App 深度规则**：支持原生 `pm trim-caches`、外部 `Android/data/*/cache`、系统 `.thumbnails` / `.Trash`，以及 QQ 运行日志 (`msflogs`)、QQ 磁盘/广告缓存、QQ 小程序旧版运行时（**自动保留最新版**）、QQ 音乐 `DataTransport` 在线播放缓存（**绝不动本地已下载曲库**）。
@@ -68,9 +68,12 @@ pip install -r requirements.txt
 # 可选：若本机没有 adb，可提前拉取官方 Platform-Tools 到 vendor/platform-tools/
 python scripts/fetch_adb.py
 
-# 启动桌面端
-python run.py
-# Windows 也可直接双击 start.bat
+# 1. 双击无黑框启动（推荐，自动隐藏 CMD 控制台窗口）
+start.bat
+# 或直接用 pythonw 运行
+pythonw run.pyw
+# 如需在终端查看调试输出：
+python run.py --console
 ```
 
 ### 手机端准备
@@ -133,5 +136,5 @@ python -m unittest discover -s tests -v
 
 ## 开源许可与致谢
 
-- 本项目代码采用 [MIT License](LICENSE) 开源。
+- 本项目代码采用 **[MIT-NC License（MIT 非商业许可协议）](LICENSE)** 开源：允许个人、学习与非商业用途自由使用、修改与分发（需保留版权声明），**禁止未经作者书面授权的任何商业用途、付费打包或倒卖**。
 - 随发行版打包或由下载脚本获取的 Android SDK Platform-Tools (`adb`) 归 Google LLC 所有，遵循 Apache License 2.0，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

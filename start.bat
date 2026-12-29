@@ -1,10 +1,14 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-python run.py
-if errorlevel 1 (
-    echo.
-    echo [ADB Tidy] Failed to launch. Ensure Python 3.10+ and PySide6 are installed:
-    echo   pip install -r requirements.txt
-    pause
+where pythonw >nul 2>&1
+if %errorlevel%==0 (
+    start "" pythonw "%~dp0run.pyw"
+    exit /b 0
 )
+where pyw >nul 2>&1
+if %errorlevel%==0 (
+    start "" pyw -3 "%~dp0run.pyw"
+    exit /b 0
+)
+start "" /b python "%~dp0run.py"
+exit /b 0

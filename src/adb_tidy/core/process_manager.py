@@ -50,6 +50,39 @@ ACTION_LABELS = {
     "clear_data": "清除应用数据 (pm clear)",
 }
 
+SYSTEM_OEM_PREFIXES = (
+    "com.samsung.",
+    "com.sec.",
+    "com.android.",
+    "com.google.android.",
+    "com.oplus.",
+    "com.heytap.",
+    "com.oppo.",
+    "com.nearme.",
+    "com.miui.",
+    "com.xiaomi.",
+)
+
+
+def classify_important_process_requests(
+    requests: list[ProcessActionRequest],
+) -> list[tuple[ProcessActionRequest, str]]:
+    """Return (request, reason) for process/permission actions that require explicit double confirmation."""
+    flagged: list[tuple[ProcessActionRequest, str]] = []
+    for req in requests:
+        if req.action in ("enable", "doze_add", "force_stop"):
+            continue
+        rule = lookup_package(req.package_name)
+        if req.action == "clear_data":
+            flagged.append((req, "永久清除该应用全部本地数据与登录状态（不可撤销）"))
+        elif rule.keep_recommended:
+            flagged.append((req, f"属于建议保留的重要常用/通讯/穿戴/工具应用（{rule.label}），操作可能影响推送或核心功能"))
+        elif req.action == "disable" and req.package_name.startswith(SYSTEM_OEM_PREFIXES):
+            flagged.append((req, "冻结系统/厂商组件（虽可随时在「冻结恢复」页恢复，请再次确认不再使用对应功能）"))
+        elif req.action in ("revoke_acc", "revoke_nl"):
+            flagged.append((req, "撤销系统级无障碍或通知监听权限，请确认不依赖该服务的自动化或跨端同步"))
+    return flagged
+
 
 class ProcessManager:
     """Executes verified, reversible background process & permission adjustments via ADB."""

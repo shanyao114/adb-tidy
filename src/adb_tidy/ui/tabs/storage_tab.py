@@ -16,9 +16,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.cleaner import classify_important_storage_items
 from ...core.formatting import format_bytes
 from ...core.models import RiskLevel, ScanReport, StorageItem
-from ..widgets import ConfirmExecutionDialog, RiskBadge
+from ..widgets import ConfirmExecutionDialog, DoubleConfirmDialog, RiskBadge
 
 
 class StorageTab(QWidget):
@@ -318,10 +319,13 @@ class StorageTab(QWidget):
             f"即将安全清理以下 {len(sel)} 项（重复文件将在删除前再次校验 MD5 并保留主文件）：",
             lines,
             danger=False,
-            confirm_label="立即执行清理",
+            confirm_label="下一步",
         )
-        if dlg.exec():
-            self.cleanup_requested.emit(sel)
+        if not dlg.exec():
+            return
+        if not self._run_double_confirm_if_needed(sel):
+            return
+        self.cleanup_requested.emit(sel)
 
     def _confirm_and_run_large(self) -> None:
         sel = self._selected_large_items()
@@ -331,11 +335,31 @@ class StorageTab(QWidget):
         lines = [f"• {it.title} ({format_bytes(it.size_bytes)})\n    路径: {it.path}" for it in sel]
         dlg = ConfirmExecutionDialog(
             self,
-            "⚠️ 确认永久删除个人大文件",
-            f"以下 {len(sel)} 个文件（合计 {format_bytes(tot)}）删除后无法从手机回收站恢复，请确认已备份！",
+            "⚠️ 第一步确认：删除个人大文件",
+            f"即将删除以下 {len(sel)} 个大文件（合计 {format_bytes(tot)}），下一步将触发二次安全确认锁：",
             lines,
             danger=True,
-            confirm_label="确认永久删除",
+            confirm_label="进入二次确认",
         )
-        if dlg.exec():
-            self.cleanup_requested.emit(sel)
+        if not dlg.exec():
+            return
+        if not self._run_double_confirm_if_needed(sel):
+            return
+        self.cleanup_requested.emit(sel)
+
+    def _run_double_confirm_if_needed(self, items: list[StorageItem]) -> bool:
+        important = classify_important_storage_items(items)
+        if not important:
+            return True
+        flagged_lines = [
+            f"• {it.title} ({format_bytes(it.size_bytes)})\n    原因：{reason}\n    路径：{it.path}"
+            for it, reason in important
+        ]
+        dlg2 = DoubleConfirmDialog(
+            self,
+            "重要文件删除二次确认",
+            f"检测到选中列表中包含 {len(important)} 项重要/不可逆文件，删除后无法从手机回收站恢复，请完成下方二次确认：",
+            flagged_lines,
+            confirm_label="最终确认删除",
+        )
+        return bool(dlg2.exec())

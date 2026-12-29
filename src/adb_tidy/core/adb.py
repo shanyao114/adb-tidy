@@ -43,6 +43,15 @@ def _creation_flags() -> int:
     return 0
 
 
+def _hidden_startupinfo():
+    if platform.system() == "Windows":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0  # SW_HIDE
+        return si
+    return None
+
+
 def get_app_root() -> Path:
     """Return executable bundle root (PyInstaller) or repository root."""
     if getattr(sys, "frozen", False):
@@ -101,6 +110,7 @@ def _probe_adb_version(adb_path: Path) -> str:
             errors="replace",
             timeout=5,
             creationflags=_creation_flags(),
+            startupinfo=_hidden_startupinfo(),
         )
         first = (res.stdout or "").splitlines()
         return first[0].strip() if first else ""
@@ -222,6 +232,7 @@ class AdbClient:
                     errors="replace",
                     timeout=timeout,
                     creationflags=_creation_flags(),
+                    startupinfo=_hidden_startupinfo(),
                 )
             except subprocess.TimeoutExpired as exc:
                 raise AdbError(f"ADB 命令超时 ({timeout}s): {' '.join(args[:4])}") from exc

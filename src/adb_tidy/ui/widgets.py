@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -129,3 +131,74 @@ class ConfirmExecutionDialog(QDialog):
         ok_btn.clicked.connect(self.accept)
         btn_row.addWidget(ok_btn)
         layout.addLayout(btn_row)
+
+
+class DoubleConfirmDialog(QDialog):
+    """High-friction second confirmation lock for important files and important processes."""
+
+    VALID_TOKENS = {"确认", "YES"}
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        title: str,
+        warning_text: str,
+        flagged_lines: list[str],
+        confirm_label: str = "最终确认执行",
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"二次确认 · {title}")
+        self.setMinimumWidth(600)
+        self.setMinimumHeight(420)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(12)
+
+        banner = QFrame()
+        banner.setObjectName("BannerDanger")
+        b_lay = QVBoxLayout(banner)
+        b_lay.setContentsMargins(14, 10, 14, 10)
+        hdr = QLabel(f"🔴 安全锁 · {title}")
+        hdr.setObjectName("PageTitle")
+        warn_lbl = QLabel(warning_text)
+        warn_lbl.setWordWrap(True)
+        b_lay.addWidget(hdr)
+        b_lay.addWidget(warn_lbl)
+        layout.addWidget(banner)
+
+        preview = QPlainTextEdit()
+        preview.setReadOnly(True)
+        preview.setPlainText("\n".join(flagged_lines))
+        layout.addWidget(preview, 1)
+
+        self.ack_checkbox = QCheckBox("我已逐项核对以上重要文件/重要进程清单，确认知晓风险并继续执行")
+        self.ack_checkbox.stateChanged.connect(self._refresh_unlock_state)
+        layout.addWidget(self.ack_checkbox)
+
+        input_row = QHBoxLayout()
+        lbl_tok = QLabel("请输入「确认」或「YES」解锁执行：")
+        self.token_input = QLineEdit()
+        self.token_input.setPlaceholderText("输入 确认 或 YES")
+        self.token_input.textChanged.connect(self._refresh_unlock_state)
+        input_row.addWidget(lbl_tok)
+        input_row.addWidget(self.token_input, 1)
+        layout.addLayout(input_row)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        cancel_btn = QPushButton("返回取消")
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(cancel_btn)
+
+        self.ok_btn = QPushButton(confirm_label)
+        self.ok_btn.setObjectName("DangerButton")
+        self.ok_btn.setEnabled(False)
+        self.ok_btn.clicked.connect(self.accept)
+        btn_row.addWidget(self.ok_btn)
+        layout.addLayout(btn_row)
+
+    def _refresh_unlock_state(self) -> None:
+        token = self.token_input.text().strip().upper()
+        unlocked = self.ack_checkbox.isChecked() and token in self.VALID_TOKENS
+        self.ok_btn.setEnabled(unlocked)

@@ -7,7 +7,7 @@ name = "adb-tidy"
 version = "0.1.0"
 description = "Cross-platform desktop GUI for read-only Android storage auditing, safe cache/duplicate cleanup, and reversible background process management via ADB (no root required)."
 readme = "README.md"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "PySide6>=6.7.0",

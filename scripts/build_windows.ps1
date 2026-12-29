@@ -35,13 +35,14 @@ python -m PyInstaller `
     --noconfirm `
     --clean `
     --windowed `
+    --noconsole `
     --name "ADB-Tidy" `
     --paths "src" `
     --add-binary "$VendorDir\adb.exe;vendor/platform-tools" `
     --add-binary "$VendorDir\AdbWinApi.dll;vendor/platform-tools" `
     --add-binary "$VendorDir\AdbWinUsbApi.dll;vendor/platform-tools" `
     --add-data "$VendorDir\NOTICE.txt;vendor/platform-tools" `
-    run.py
+    run.pyw
 
 $DistDir = Join-Path $RepoRoot "dist\ADB-Tidy"
 $ZipPath = Join-Path $RepoRoot "dist\ADB-Tidy-Windows-x64.zip"

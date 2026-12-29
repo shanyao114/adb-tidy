@@ -9,9 +9,42 @@ from .adb import AdbClient
 from .models import (
     ExecutionItemResult,
     ExecutionSummary,
+    RiskLevel,
     StorageActionKind,
     StorageItem,
 )
+
+PERSONAL_DIR_MARKERS = (
+    "/DCIM/",
+    "/Pictures/",
+    "/Documents/",
+    "/Movies/",
+    "/Music/",
+    "/Download/",
+)
+
+
+def classify_important_storage_items(items: list[StorageItem]) -> list[tuple[StorageItem, str]]:
+    """Return (item, reason) for any storage item that requires explicit double confirmation."""
+    flagged: list[tuple[StorageItem, str]] = []
+    for it in items:
+        if it.action == StorageActionKind.CLEAR_APP_DATA:
+            flagged.append((it, "清空应用全部内部数据（将丢失本地聊天记录、登录状态与设置）"))
+            continue
+        if it.risk in (RiskLevel.CAUTION, RiskLevel.HIGH):
+            flagged.append((it, "个人大体积/高谨慎文件，删除后无法从手机回收站恢复"))
+            continue
+        if it.action == StorageActionKind.DELETE_FILE:
+            is_personal = any(m in it.path for m in PERSONAL_DIR_MARKERS)
+            if is_personal:
+                flagged.append((it, "位于个人媒体/下载/文档目录的独立文件，删除后不可恢复"))
+                continue
+        if (
+            it.size_bytes >= 500 * 1024 * 1024
+            and it.action not in (StorageActionKind.TRIM_CACHES, StorageActionKind.CLEAN_DIR)
+        ):
+            flagged.append((it, "单文件超过 500 MB，请再次确认已做好备份"))
+    return flagged
 
 
 def build_cleanup_script(items: list[StorageItem]) -> str:

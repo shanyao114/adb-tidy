@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from adb_tidy.core.adb import resolve_adb
-from adb_tidy.core.cleaner import build_cleanup_script
+from adb_tidy.core.cleaner import build_cleanup_script, classify_important_storage_items
 from adb_tidy.core.formatting import format_bytes, format_standby_bucket
 from adb_tidy.core.models import (
     DeviceInfo,
@@ -20,6 +20,7 @@ from adb_tidy.core.models import (
 from adb_tidy.core.process_manager import (
     ProcessActionRequest,
     ProcessManager,
+    classify_important_process_requests,
     export_report_markdown,
     remove_from_colon_list,
 )
@@ -160,6 +161,49 @@ class TestCoreParsersAndSafety(unittest.TestCase):
         res = resolve_adb()
         # Passes on machines with bundled or PATH adb, or cleanly returns missing
         self.assertIn(res.source, ("bundled", "path", "custom", "missing"))
+
+    def test_important_storage_double_confirm_classification(self) -> None:
+        safe_cache = StorageItem(
+            "c1", "QQ 日志", "缓存", "/storage/emulated/0/Android/data/com.tencent.mobileqq/files/tencent/msflogs",
+            300 * 1024 * 1024, RiskLevel.SAFE, StorageActionKind.CLEAN_DIR,
+        )
+        verified_dup = StorageItem(
+            "d1", "重复副本", "重复", "/storage/emulated/0/Download/a (1).png",
+            5 * 1024 * 1024, RiskLevel.SAFE, StorageActionKind.DELETE_DUP_FILE,
+            keep_path="/storage/emulated/0/Download/a.png",
+        )
+        large_video = StorageItem(
+            "v1", "ItTakesTwo.mp4", "123", "/storage/emulated/0/123/ItTakesTwo.mp4",
+            15 * 1024**3, RiskLevel.CAUTION, StorageActionKind.DELETE_FILE,
+        )
+        personal_apk = StorageItem(
+            "a1", "base.apk", "旧包", "/storage/emulated/0/Download/S Share/base.apk",
+            20 * 1024 * 1024, RiskLevel.MODERATE, StorageActionKind.DELETE_FILE,
+        )
+        flagged = classify_important_storage_items([safe_cache, verified_dup, large_video, personal_apk])
+        flagged_ids = {it.id for it, _ in flagged}
+        self.assertNotIn("c1", flagged_ids)
+        self.assertNotIn("d1", flagged_ids)
+        self.assertIn("v1", flagged_ids)
+        self.assertIn("a1", flagged_ids)
+
+    def test_important_process_double_confirm_classification(self) -> None:
+        reqs = [
+            ProcessActionRequest("com.tencent.mm", "doze_remove"),              # keep_recommended -> MUST double confirm
+            ProcessActionRequest("com.samsung.android.app.sreminder", "disable"),  # OEM system disable -> MUST double confirm
+            ProcessActionRequest("com.sec.android.easyMover", "clear_data"),    # clear_data -> MUST double confirm
+            ProcessActionRequest("com.netease.uuremote", "revoke_acc"),         # accessibility -> MUST double confirm
+            ProcessActionRequest("com.eg.android.AlipayGphone", "force_stop"),  # simple force_stop -> NO double confirm
+            ProcessActionRequest("com.samsung.android.bixby.agent", "enable"),  # reversible recovery -> NO double confirm
+        ]
+        flagged = classify_important_process_requests(reqs)
+        flagged_pairs = {(r.package_name, r.action) for r, _ in flagged}
+        self.assertIn(("com.tencent.mm", "doze_remove"), flagged_pairs)
+        self.assertIn(("com.samsung.android.app.sreminder", "disable"), flagged_pairs)
+        self.assertIn(("com.sec.android.easyMover", "clear_data"), flagged_pairs)
+        self.assertIn(("com.netease.uuremote", "revoke_acc"), flagged_pairs)
+        self.assertNotIn(("com.eg.android.AlipayGphone", "force_stop"), flagged_pairs)
+        self.assertNotIn(("com.samsung.android.bixby.agent", "enable"), flagged_pairs)
 
 
 if __name__ == "__main__":

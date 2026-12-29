@@ -16,8 +16,12 @@ from PySide6.QtWidgets import (
 
 from ...core.formatting import format_kb, format_standby_bucket
 from ...core.models import ProcessAuditItem, RiskLevel, ScanReport
-from ...core.process_manager import ACTION_LABELS, ProcessActionRequest
-from ..widgets import ConfirmExecutionDialog, RiskBadge
+from ...core.process_manager import (
+    ACTION_LABELS,
+    ProcessActionRequest,
+    classify_important_process_requests,
+)
+from ..widgets import ConfirmExecutionDialog, DoubleConfirmDialog, RiskBadge
 
 
 class ProcessTab(QWidget):
@@ -286,6 +290,7 @@ class ProcessTab(QWidget):
         if not reqs:
             return
         has_clear = any(r.action == "clear_data" for r in reqs)
+        important = classify_important_process_requests(reqs)
         lines = [
             f"• {r.display_target}  →  {ACTION_LABELS.get(r.action, r.action)}"
             + (f" [{r.component}]" if r.component else "")
@@ -297,7 +302,24 @@ class ProcessTab(QWidget):
             f"即将执行以下 {len(reqs)} 步操作（冻结项随时可在「冻结恢复与日志」页一键还原）：",
             lines,
             danger=has_clear,
-            confirm_label="确认执行",
+            confirm_label="进入二次确认" if important else "确认执行",
         )
-        if dlg.exec():
-            self.actions_requested.emit(reqs)
+        if not dlg.exec():
+            return
+
+        if important:
+            flagged_lines = [
+                f"• {req.display_target}  →  {ACTION_LABELS.get(req.action, req.action)}\n    原因：{reason}"
+                for req, reason in important
+            ]
+            dlg2 = DoubleConfirmDialog(
+                self,
+                "重要进程/权限变更二次确认",
+                f"以下 {len(important)} 项涉及重要常用应用、系统/厂商组件冻结、数据清除或高敏系统权限，请完成二次确认后再执行：",
+                flagged_lines,
+                confirm_label="最终确认执行",
+            )
+            if not dlg2.exec():
+                return
+
+        self.actions_requested.emit(reqs)
