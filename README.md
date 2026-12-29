@@ -65,7 +65,7 @@
 
 ### 安装与启动
 ```bash
-git clone https://github.com/<your-username>/adb-tidy.git
+git clone https://github.com/shanyao114/adb-tidy.git
 cd adb-tidy
 pip install -r requirements.txt
 
